@@ -7,6 +7,9 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
 - Christie, Barco and BenQ projector and lens catalog (including BenQ short throw, ultra short throw and portable
   models with their built-in lens offsets), plus your own custom projectors and lenses
 - Throw distance, zoom fitting, lens shift and content aspect
+- Keystone correction per projector, limited to each model's published range (1D vertical, 2D, or built-in warp),
+  with the source linked. Applying it squares the picture on flat surfaces in every view and shows how much of the
+  chip (and so how much resolution) is left; the far side stays dimmer, as it does in reality
 - Flat and curved screens: curved left to right (up to full 360°), top to bottom, or both ways as a dish;
   risers, rear-projection screens
 - Indoor gallery, theatre (proscenium, stage, apron, raked house, balcony), outdoor sloped site, or an imported SketchUp export (.dae / .obj / .stl / .glb)
@@ -19,8 +22,8 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
   artwork, the equipment list with costs, how each screen performs, the options comparison and open issues
 - Shadow checks for audience members, performers and instruments
 - Crowd areas: drag a rectangle on the floor and it fills with standing or seated people at the occupant load in
-  IBC Table 1004.5 (5 sq ft each standing, 7 on chairs, 15 at tables and chairs), with varied adult heights, all facing
-  the nearest screen. Shadow and in-beam warnings are grouped per area
+  IBC Table 1004.5 (5 sq ft each standing, 7 on chairs, 15 at tables and chairs), with varied adult heights, facing
+  the nearest screen, a compass direction or random directions (like visitors in an installation). Shadow and in-beam warnings are grouped per area
 - Dimensions on the selected object: height, the nearest wall each way and its screen (square to the face and off
   centre). Click a number and type a distance (12, 12' 6", 3.8 m) to move the object exactly there. Projector
   measurements are taken from the center of the projector body
