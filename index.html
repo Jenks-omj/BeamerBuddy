@@ -171,6 +171,67 @@ textarea{width:100%;min-height:200px;font-family:var(--f-mono);font-size:11.5px;
   .panel{overflow:visible}
   #legend canvas,.ticks{width:200px}
 }
+/* options list + comparison */
+.optrow{display:grid;grid-template-columns:72px 1fr auto;gap:8px;align-items:center;cursor:default}
+.optrow input[type=text]{width:100%;font-weight:600;border:1px solid transparent;background:transparent;border-radius:4px;padding:1px 4px}
+.optrow input[type=text]:hover,.optrow input[type=text]:focus{border-color:var(--line);background:var(--raise)}
+.othumb{width:72px;height:44px;object-fit:cover;border-radius:4px;border:1px solid var(--line);background:var(--scene)}
+table.cmp th[scope=row]{position:static;text-align:left}
+table.cmp td{vertical-align:top;white-space:normal;min-width:120px}
+table.cmp td.best{background:color-mix(in srgb,var(--good) 14%,transparent);font-weight:600}
+.cthumb{width:150px;max-width:100%;border-radius:4px;border:1px solid var(--line);display:block}
+.sec.drop{outline:2px dashed var(--accent);outline-offset:2px}
+textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
+/* proposal sheet: always a white page, whatever the app theme */
+#sheet{position:fixed;inset:0;z-index:30;overflow:auto;background:color-mix(in srgb,var(--bg) 92%,#000);padding:0 16px 32px;
+  --p-ink:#141920;--p-muted:#5A6472;--p-line:#D5DAE0;--p-accent:#A3560A;--p-good:#2B7849;--p-warn:#8F6400;--p-bad:#B42318}
+.sh-bar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 0;background:inherit;color:var(--ink)}
+.sh-bar .sp{flex:1}
+.sh-page{max-width:8.5in;margin:0 auto;background:#fff;color:var(--p-ink);padding:.6in .6in .5in;border-radius:4px;box-shadow:0 4px 24px rgba(0,0,0,.25);font-size:12px;line-height:1.45;color-scheme:light}
+.sh-head{border-bottom:2px solid var(--p-ink);padding-bottom:10px;margin-bottom:14px}
+.sh-kicker{font-family:var(--f-disp);font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--p-accent);font-size:13px}
+.sh-head h1{font-family:var(--f-disp);font-weight:700;font-size:34px;line-height:1.05;margin:2px 0 4px;letter-spacing:.02em;text-wrap:balance}
+.sh-meta{color:var(--p-muted)}
+.sh-page figure{margin:0}
+.sh-page figure img{display:block;width:100%;border-radius:3px;border:1px solid var(--p-line)}
+.sh-page figcaption{color:var(--p-muted);font-size:11px;margin-top:4px}
+.sh-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.sh-legend{margin-top:10px;font-size:11px;color:var(--p-muted);max-width:340px}
+.sh-ramp{height:8px;border-radius:2px;margin:3px 0 0}
+.sh-ticks{position:relative;height:14px}.sh-ticks span{position:absolute;transform:translateX(-50%);font-family:var(--f-mono);font-size:10px}
+.sh-page section{margin-top:18px;break-inside:avoid}
+.sh-page h2{font-family:var(--f-disp);font-weight:700;font-size:16px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 6px;border-bottom:1px solid var(--p-line);padding-bottom:3px}
+.sh-page p{margin:0 0 6px}
+.sh-art{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.sh-card{break-inside:avoid}
+.sh-card img{aspect-ratio:16/10;object-fit:contain;background:#000}
+.sh-noart{aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;border:1px dashed var(--p-line);border-radius:3px;color:var(--p-muted)}
+.sh-page .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.sh-tbl{overflow-x:auto}
+.sh-page table{border-collapse:collapse;width:100%;font-size:11.5px}
+.sh-page th,.sh-page td{padding:4px 6px;border-bottom:1px solid var(--p-line);text-align:left;vertical-align:top;white-space:normal;background:none;color:inherit;position:static}
+.sh-page th{font-family:var(--f-disp);font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:11px;color:var(--p-muted)}
+.sh-page td.n{font-family:var(--f-mono);text-align:right;white-space:nowrap}
+.sh-page tr.tot td{font-weight:600;border-top:1.5px solid var(--p-ink)}
+.sh-page .muted{color:var(--p-muted)}
+.sh-page .pill{border-color:currentColor}
+.sh-page .pill.ok,.sh-page .ok{color:var(--p-good)}.sh-page .pill.warn{color:var(--p-warn)}.sh-page .pill.bad,.sh-page .bad{color:var(--p-bad)}
+.sh-page table.cmp td.best{background:#E3F1E8}
+.sh-page .cthumb{width:140px;border-color:var(--p-line)}
+.sh-warn{margin:0;padding-left:18px}.sh-warn li{margin:2px 0}.sh-warn li.bad::marker{color:var(--p-bad)}.sh-warn li.warn::marker{color:var(--p-warn)}
+.sh-notes{white-space:pre-wrap}
+.sh-small{font-size:11px;color:var(--p-muted);margin-top:4px}
+.sh-foot{margin-top:22px;padding-top:8px;border-top:1px solid var(--p-line);font-size:10.5px;color:var(--p-muted)}
+@media (max-width:700px){.sh-page{padding:20px 16px}.sh-two{grid-template-columns:1fr}.sh-head h1{font-size:26px}}
+@media print{
+  @page{size:letter;margin:12mm}
+  body.printing #app,body.printing #modal,body.printing .helppop{display:none!important}
+  body.printing,html:has(body.printing){background:#fff;height:auto}
+  body.printing #sheet{position:static;overflow:visible;background:none;padding:0}
+  .sh-bar{display:none!important}
+  .sh-page{max-width:none;padding:0;box-shadow:none;border-radius:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .sh-two,.sh-hero,tr{break-inside:avoid}
+}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
 </style>
 </head>
@@ -209,6 +270,7 @@ textarea{width:100%;min-height:200px;font-family:var(--f-mono);font-size:11.5px;
       </select>
       <button class="btn pri" id="wizBtn" title="Answer a few plain questions and get a working mockup with a projector picked for you">Start here</button>
       <button class="btn" id="fileBtn">Save / load</button>
+      <button class="btn" id="sheetBtn" title="A printable page for a curator, venue or funder">Proposal sheet</button>
       <button class="btn" id="skpBtn">Export to SketchUp</button>
       <button class="btn" id="resetBtn">Reset</button>
     </div>
@@ -252,6 +314,7 @@ textarea{width:100%;min-height:200px;font-family:var(--f-mono);font-size:11.5px;
   </main>
 </div>
 <div class="modal" id="modal" hidden></div>
+<div id="sheet" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -790,16 +853,19 @@ let uidN=1;const uid=p=>p+(uidN++).toString(36)+Math.random().toString(36).slice
 
 function newProjector(over={}){
   const m=MODEL[over.model]||MODEL['barco-udx-4k32'];
-  return Object.assign({id:uid('p'),name:'P'+(S?S.projectors.length+1:1),model:m.id,lens:defaultLens(m),zoom:.5,x:5,z:12,h:3.2,yaw:0,pitch:0,roll:0,shiftV:restShift(m,lensesFor(m).find(l=>l.id===defaultLens(m))),shiftH:0,content:'native',out:100,on:true,target:'auto',cLm:10000,cRw:1920,cRh:1200,cMin:1.2,cMax:1.8,cName:'My projector',cLensName:'My lens',lvl:'floor',autoMount:false,img:null,color:COLORS[(S?S.projectors.length:0)%COLORS.length]},over);
+  return Object.assign({id:uid('p'),name:'P'+(S?S.projectors.length+1:1),model:m.id,lens:defaultLens(m),zoom:.5,x:5,z:12,h:3.2,yaw:0,pitch:0,roll:0,shiftV:restShift(m,lensesFor(m).find(l=>l.id===defaultLens(m))),shiftH:0,content:'native',out:100,on:true,target:'auto',cLm:10000,cRw:1920,cRh:1200,cMin:1.2,cMax:1.8,cName:'My projector',cLensName:'My lens',lvl:'floor',autoMount:false,img:null,cost:null,color:COLORS[(S?S.projectors.length:0)%COLORS.length]},over);
 }
-function newScreen(over={}){return Object.assign({id:uid('s'),name:'Screen '+(S?S.screens.length+1:1),type:'flat',w:6,h:3.375,aspect:'16:9',x:5,z:.15,elev:.5,yaw:0,tilt:0,R:8,convex:false,bend:'h',gain:1.0},over);}
+function newScreen(over={}){return Object.assign({id:uid('s'),name:'Screen '+(S?S.screens.length+1:1),type:'flat',w:6,h:3.375,aspect:'16:9',x:5,z:.15,elev:.5,yaw:0,tilt:0,R:8,convex:false,bend:'h',gain:1.0,cost:null},over);}
 function newPerson(over={}){return Object.assign({id:uid('h'),type:'standing',x:5,z:6,hh:null,yaw:0,lvl:'floor'},over);}
 function newRiser(over={}){return Object.assign({id:uid('r'),name:'Riser '+((S&&S.risers?S.risers.length:0)+1),w:2.44,d:1.22,h:.4,x:siteDims().W/2,z:2.5,yaw:0,gain:.08},over);}
 function thDefaults(){return {stageW:18,stageD:11,stageH:1.0,flyH:16,apron:1.8,apronW:14,proW:13,proH:7.5,houseW:20,houseL:24,houseH:11,rise:1,run:12,
   seatW:15,seatD:15,seatFront:2.5,rowPitch:.95,seatPitch:.55,bal:true,balH:5.5,balD:7,balRows:5,wallGain:.12,stageGain:.08,cycGain:.8};}
+/* a new plan keeps the saved options, so trying an example or the wizard doesn't lose them */
+function freshState(){const ns=baseState();if(S){ns.options=S.options||[];ns.currency=S.currency;ns.proposal=S.proposal||ns.proposal;}return ns;}
 function baseState(){return {name:'Untitled plan',units:'ft',mode:'indoor',room:{L:14,W:10,H:4.5,wallGain:.85,floorGain:.3,ceilGain:.8,walls:true,floor:true,ceil:true},
   site:{L:70,W:60,rise:1,run:12,dir:0,gain:.18},th:thDefaults(),model:modelDefaults(),ambient:1,derate:85,uniformity:90,target:100,quality:'fine',beams:true,dist:'off',view:'lum',lumUnit:'nits',
-  projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null};}
+  projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null,
+  options:[],currency:'$',proposal:{by:'',for:'',notes:'',compare:true}};}
 
 /* ============================== GEOMETRY HELPERS ============================== */
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -1321,16 +1387,17 @@ function contentUniforms(){CSLOT.forEach((k,j)=>{const q=PJ[k],im=q.p.img,ci=im&
   CUNI.PA.value[j].set(ia>ca?1:ca/ia,ia>ca?ia/ca:1,Math.cos(q.p.roll*D2R)<0?-1:1,0);});}
 function contentAttrs(sf){const g=sf.mesh.geometry;
   for(const [n,a] of [['cw0',sf.W0],['cw1',sf.W1]]){const at=g.attributes[n];if(at&&at.array===a)at.needsUpdate=true;else g.setAttribute(n,new THREE.BufferAttribute(a,4));}}
-async function readJpg(file){if(!/^image\/jpe?g$/.test(file.type)&&!/\.jpe?g$/i.test(file.name))throw new Error('not a jpg');
-  const bmp=await createImageBitmap(file);const cv=fitCanvas(bmp,2048);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.9));return {cv,blob};}
-function fitCanvas(src,max){const sc=Math.min(1,max/Math.max(src.width,src.height));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(src.width*sc));cv.height=Math.max(1,Math.round(src.height*sc));cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);return cv;}
+const IMG_ACCEPT='image/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp';
+async function readImg(file){if(!/^image\//.test(file.type)&&!/\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(file.name))throw new Error('not an image');
+  const bmp=await createImageBitmap(file);const cv=fitCanvas(bmp,2048,'#000');const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.9));return {cv,blob};}
+function fitCanvas(src,max,bg){const sc=Math.min(1,max/Math.max(src.width,src.height));const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(src.width*sc));cv.height=Math.max(1,Math.round(src.height*sc));const x=cv.getContext('2d');if(bg){x.fillStyle=bg;x.fillRect(0,0,cv.width,cv.height);}x.drawImage(src,0,0,cv.width,cv.height);return cv;}
 function imgEntry(cv){const t=new THREE.CanvasTexture(cv);t.anisotropy=renderer.capabilities.getMaxAnisotropy();return {tex:t,w:cv.width,h:cv.height,thumb:fitCanvas(cv,240).toDataURL('image/jpeg',.8)};}
 async function setContent(p,file){
-  try{const {cv,blob}=await readJpg(file);const key=uid('img');IMGS[key]=imgEntry(cv);idbPut({name:file.name,blob},'img:'+key).catch(()=>{});
+  try{const {cv,blob}=await readImg(file);const key=uid('img');IMGS[key]=imgEntry(cv);idbPut({name:file.name,blob},'img:'+key).catch(()=>{});
     const old=p.img;p.img={key,name:file.name,w:cv.width,h:cv.height};dropImg(old);changed();if(S.view!=='content')setView('content');render();}
-  catch(e){toast('Could not read that file. Choose a .jpg image.');}}
+  catch(e){toast('Could not read that file. Choose a JPG, PNG or WebP image.');}}
 /* forget an image once no projector uses it */
-function dropImg(im){if(!im||S.projectors.some(p=>p.img&&p.img.key===im.key))return;const c=IMGS[im.key];if(c)c.tex.dispose();delete IMGS[im.key];idbDel('img:'+im.key).catch(()=>{});}
+function dropImg(im){const uses=ps=>(ps||[]).some(p=>p.img&&p.img.key===im.key);if(!im||uses(S.projectors)||(S.options||[]).some(o=>uses(o.plan.projectors)))return;const c=IMGS[im.key];if(c)c.tex.dispose();delete IMGS[im.key];idbDel('img:'+im.key).catch(()=>{});}
 /* IMGS[key]: entry when loaded, null while loading, false when this browser doesn't have it */
 async function loadContent(){for(const p of S.projectors){const im=p.img;if(!im||im.key in IMGS)continue;IMGS[im.key]=null;
   try{const v=await idbGet('img:'+im.key);if(!v){IMGS[im.key]=false;}else{IMGS[im.key]=imgEntry(fitCanvas(await createImageBitmap(v.blob),2048));}}catch(e){IMGS[im.key]=false;}
@@ -1553,6 +1620,7 @@ function renderProj(){
   const nm=el('input');nm.type='text';nm.id='f-'+p.id+'-name';nm.value=p.name;nm.addEventListener('input',()=>{p.name=nm.value;changed();});
   const cl=el('input');cl.type='color';cl.id='f-'+p.id+'-color';cl.value=p.color;cl.style.height='28px';cl.addEventListener('input',()=>{p.color=cl.value;changed('obj');});
   g.append(fld('Name',nm),fld('Colour',cl));
+  g.append(fld(`Cost (${S.currency||'$'}, optional)`,costIn(p)));
   g.append(fld('Make & model',sel(p,'model',modelOptions(),{on:'obj',after:()=>{const mm=modelOf(p);p.lens=defaultLens(mm);p.shiftV=restShift(mm,lensOf(p));p.shiftH=0;render();}}),{wide:true}));
   if(m.custom){
     const cn=el('input');cn.type='text';cn.id='f-'+p.id+'-cName';cn.value=p.cName||'';cn.addEventListener('input',()=>{p.cName=cn.value;changed();});
@@ -1617,13 +1685,17 @@ function renderProj(){
   const dm=sec('Dimensions');
   dm.append(el('p','note','All measurements are taken from the center of the projector body. Distances run along the floor plan: square to each screen face, and straight to the walls. Left and right of a screen centre are as seen facing the screen. Height is above the floor, not the stage deck.'));
   const dro=el('dl','readout');dro.dataset.ro='pdim';dm.append(dro);
-  const ct=sec('Content image');const im=p.img,ci=im&&IMGS[im.key];
+  const ct=sec('Artwork');const im=p.img,ci=im&&IMGS[im.key];
   if(im){const r2=el('div','row');r2.style.flexWrap='nowrap';if(ci){const t=el('img');t.src=ci.thumb;t.alt='';t.style.cssText='width:96px;height:auto;border:1px solid var(--line);border-radius:4px';r2.append(t);}
     r2.append(el('div','note',`${esc(im.name)} · ${im.w} × ${im.h} px${ci===false?' · <b>not in this browser</b>, choose it again':ci===null?' · loading…':''}`));ct.append(r2);}
-  const fi=el('input');fi.type='file';fi.accept='.jpg,.jpeg,image/jpeg';fi.id='f-'+p.id+'-img';fi.addEventListener('change',()=>{const f=fi.files[0];if(f)setContent(p,f);});
-  const fl=el('label','fld wide');fl.append(el('span','',im?'Replace JPG':'Choose a JPG'),fi);ct.append(fl);
+  const fi=el('input');fi.type='file';fi.accept=IMG_ACCEPT;fi.id='f-'+p.id+'-img';fi.addEventListener('change',()=>{const f=fi.files[0];if(f)setContent(p,f);});
+  const fl=el('label','fld wide');fl.append(el('span','',im?'Replace artwork':'Choose artwork (JPG, PNG, WebP)'),fi);ct.append(fl);
+  /* drop an image anywhere on this section */
+  ct.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();ct.classList.add('drop');}});
+  ct.addEventListener('dragleave',e=>{if(!ct.contains(e.relatedTarget))ct.classList.remove('drop');});
+  ct.addEventListener('drop',e=>{e.preventDefault();ct.classList.remove('drop');const f=e.dataTransfer.files[0];if(f)setContent(p,f);});
   if(im)ct.append(btn('Remove image',()=>{const o=p.img;p.img=null;dropImg(o);changed();render();}));
-  ct.append(el('p','note','Show it with Show → Content preview. The picture fills the projector’s content area without stretching (upside-down hangs are turned upright). Its brightness follows the light that actually lands, with the target luminance as full white. Images are kept in this browser, not in the plan code.'));
+  ct.append(el('p','note','Drop an image here or choose a file. Show it with Show → Content preview; it also appears on the proposal sheet. The picture fills the projector’s content area without stretching (upside-down hangs are turned upright). Its brightness follows the light that actually lands, with the target luminance as full white. Transparent areas project as black. Images are kept in this browser, not in the plan code.'));
   panel.append(e,pos,ct,fit,dm);
 }
 /* ---------- lens and projector suggestions for where the projector stands now ---------- */
@@ -1696,6 +1768,7 @@ function renderScr(){
   const hIn=num(x,'h',{min:.1,max:300,on:'surf',after:()=>{x.aspect='custom';const sl=$('#f-'+x.id+'-aspect');if(sl)sl.value='custom';}});
   const bd=bendOf(x);g.append(fld(bd==='h'||bd==='both'?'Width (along arc)':'Width',num(x,'w',{min:.1,max:2000,on:'surf',after:()=>{syncH();hIn.value=+toD(x.h).toFixed(3);}})),fld(bd==='v'||bd==='both'?'Height (along arc)':'Height',hIn));
   g.append(fld('Aspect ratio',sel(x,'aspect',ASPECTS,{on:'surf',after:()=>{syncH();render();}})),fld('Screen gain',num(x,'gain',{kind:'n',step:.05,min:.05,max:5,on:'surf'})));
+  g.append(fld(`Cost (${S.currency||'$'}, optional)`,costIn(x)));
   if(x.type==='curved'){if(!x.bend)x.bend='h';g.append(fld('Curves',sel(x,'bend',[['h','Left to right'],['v','Top to bottom'],['both','Both ways (dish)']],{on:'surf',after:()=>render()})),fld('Radius',num(x,'R',{min:.3,max:500,on:'surf'}),{ro:'arc'}),fld('Curve',sel(x,'convex',[['false','Concave (wraps viewer)'],['true','Convex (bulges out)']],{on:'surf',after:()=>{x.convex=x.convex==='true'||x.convex===true;}})));
     if(bd!=='v'){/* toggle: going full remembers the width and aspect so switching back restores them */
       const isFull=x.w>=2*PI*x.R-1e-3;const full=btn(isFull?'Full 360° (click to undo)':'Make full 360°',()=>{
@@ -1785,6 +1858,7 @@ function renderPpl(){
 
 /* ---------- Report ---------- */
 function renderReport(){
+  renderOptions();renderProposal();
   const s=sec('Screens',[btn('Copy report',copyReport)]);const w=el('div','tblwrap');w.dataset.ro='rscr';s.append(w);panel.append(s);
   const s2=sec('Projectors');const w2=el('div','tblwrap');w2.dataset.ro='rproj';s2.append(w2);panel.append(s2);
   if(S.guides.length){const sg=sec('Guides');const wg=el('div','tblwrap');
@@ -1804,6 +1878,7 @@ function buildReportTables(){
     S.projectors.forEach(p=>{const st=stats.proj[p.id];if(!st)return;const q=st.q;const d=st.dist;
       h+=`<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px"></span>${esc(p.name)}</td><td>${esc(q.m.name)}</td><td>${esc(q.lens.name.split(' (')[0])} · <span class="mono">${q.tr.toFixed(2)}:1</span></td><td class="n">${Math.round(q.lmContent).toLocaleString()}</td><td class="n">${fmtLen(d)}</td><td class="n">${d?fmtLen(q.Wc*d,1)+' × '+fmtLen(q.Hc*d,1):'—'}</td><td>${st.tgt?esc(st.tgt.label):'nothing'}</td><td class="n">${st.tgt?fmtL(st.avg,st.tgt.gain):'—'}</td><td class="n">${st.keystone!=null?st.keystone.toFixed(0)+'°':'—'}</td></tr>`;});
     if(!S.projectors.length)h+=`<tr><td colspan="9">No projectors in this plan.</td></tr>`;rp.innerHTML=h+'</tbody></table>';}
+  const rc=document.querySelector('[data-ro="rcmp"]');if(rc){const cols=compareCols();rc.hidden=!S.options.length;if(S.options.length)rc.innerHTML=compareHTML(cols);}
   const rw=document.querySelector('[data-ro="rwarn"]');if(rw){const ws=allWarnings();rw.innerHTML=ws.length?ws.map(w=>`<li class="${w.lvl}">${esc(w.t)}</li>`).join(''):'<li class="ok">No shadows, out-of-range lenses or people in beams.</li>';}
 }
 function projWarnings(p){
@@ -1836,7 +1911,7 @@ function allWarnings(){
   w.push(...stats.warn);return w;
 }
 function copyReport(){
-  const lines=[`BEAMERBUDDY PLAN: ${S.name}`,`Venue: ${S.mode==='model'?`Imported model ${S.model.name}${MODELGEO?` (${fmtLen(MODELGEO.size[0])} × ${fmtLen(MODELGEO.size[1])} × ${fmtLen(MODELGEO.size[2])})`:''}`:S.mode==='theatre'?`Theatre: proscenium ${fmtLen(S.th.proW)} × ${fmtLen(S.th.proH)}, stage ${fmtLen(S.th.stageW)} × ${fmtLen(S.th.stageD)} at ${fmtLen(S.th.stageH)}, house ${fmtLen(S.th.houseW)} × ${fmtLen(S.th.houseL)}, ${S.th.bal?`balcony at ${fmtLen(S.th.balH)}`:'no balcony'}`:S.mode==='indoor'?`Indoor ${fmtLen(S.room.L)} L × ${fmtLen(S.room.W)} W × ${fmtLen(S.room.H)} H`:`Outdoor ${fmtLen(S.site.L)} × ${fmtLen(S.site.W)}, slope ${S.site.rise}/${S.site.run} (${(slope()*100).toFixed(1)}%)`}`,`Ambient ${S.ambient} lx · derate ${S.derate}% · target ${S.target} nits`,'','SCREENS'];
+  const lines=[`BEAMERBUDDY PLAN: ${S.name}`,`Venue: ${venueText()}`,`Ambient ${S.ambient} lx · derate ${S.derate}% · target ${S.target} nits`,'','SCREENS'];
   S.screens.forEach(x=>{const st=stats.scr[x.id];if(st)lines.push(`- ${x.name}: ${fmtLen(x.w,2)} × ${fmtLen(x.h,2)}${x.type==='curved'?` ${x.convex?'convex':'curved'}${{h:'',v:' top–bottom',both:' dish'}[bendOf(x)]} R ${fmtLen(x.R)}`:''}, gain ${x.gain}; coverage ${pct(st.cov)}, avg ${fmtL(st.avg,x.gain)}, min ${fmtL(st.mn,x.gain)}, max ${fmtL(st.mx,x.gain)}, overlap ${pct(st.ov)}, shadowed ${pct(st.shd)}`);});
   lines.push('','PROJECTORS');
   S.projectors.forEach(p=>{const st=stats.proj[p.id];if(!st)return;const q=st.q;lines.push(`- ${p.name}: ${q.m.mfr} ${q.m.name}, ${q.lens.name} at ${q.tr.toFixed(2)}:1; position X ${fmtLen(p.x)} Z ${fmtLen(p.z)} H ${fmtLen(p.h)} yaw ${p.yaw}° pitch ${p.pitch}°; throw ${fmtLen(st.dist)}; lands on ${st.tgt?st.tgt.label:'nothing'}`);});
@@ -1844,6 +1919,160 @@ function copyReport(){
   lines.push('','WARNINGS');allWarnings().forEach(w=>lines.push('- '+w.t));
   copyText(lines.join('\n'));
 }
+
+/* ---------- Options: named snapshots of the plan (layout, kit, settings) compared side by side ---------- */
+/* display settings and the shared title stay with whatever is on screen, so loading an option doesn't flip units or view */
+const OPT_SHARED=['options','lib','sel','activeOpt','name','view','units','lumUnit','beams','dist','currency','proposal','wizard'];
+const money=v=>v==null?'—':`${S.currency||'$'}${Math.round(v).toLocaleString()}`;
+function costIn(o){const i=el('input');i.type='number';i.min=0;i.step=50;i.id='f-'+o.id+'-cost';i.placeholder='—';i.value=o.cost!=null?o.cost:'';
+  i.addEventListener('input',()=>{const v=parseFloat(i.value);o.cost=isFinite(v)&&v>=0?v:null;changed();});return i;}
+function stableJSON(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,k2)=>(o[k2]=x[k2],o),{}):x);}
+function planSnap(){const o=JSON.parse(JSON.stringify(S));OPT_SHARED.forEach(k=>delete o[k]);return o;}
+function savedAs(){const j=stableJSON(planSnap());return S.options.find(o=>stableJSON(o.plan)===j)||null;}
+function venueText(){return S.mode==='model'?`Imported model ${S.model.name}${MODELGEO?` (${fmtLen(MODELGEO.size[0])} × ${fmtLen(MODELGEO.size[1])} × ${fmtLen(MODELGEO.size[2])})`:''}`:S.mode==='theatre'?`Theatre: proscenium ${fmtLen(S.th.proW)} × ${fmtLen(S.th.proH)}, stage ${fmtLen(S.th.stageW)} × ${fmtLen(S.th.stageD)} at ${fmtLen(S.th.stageH)}, house ${fmtLen(S.th.houseW)} × ${fmtLen(S.th.houseL)}, ${S.th.bal?`balcony at ${fmtLen(S.th.balH)}`:'no balcony'}`:S.mode==='indoor'?`Indoor ${fmtLen(S.room.L)} L × ${fmtLen(S.room.W)} W × ${fmtLen(S.room.H)} H`:`Outdoor ${fmtLen(S.site.L)} × ${fmtLen(S.site.W)}, slope ${S.site.rise}/${S.site.run} (${(slope()*100).toFixed(1)}%)`;}
+function kitName(q){return q.m.custom?q.m.name:`${q.m.mfr} ${q.m.name}`;}
+/* width in pixels of the content area on the chip */
+function contentPx(q){const ca=q.Wc/q.Hc;return ca>=q.asp-1e-6?q.m.rw:Math.round(q.m.rh*ca);}
+function fmtPix(m){return m==null?'—':S.units==='ft'?`${(m*39.3701).toFixed(2)} in`:`${(m*1000).toFixed(1)} mm`;}
+/* the numbers a curator or producer compares; stored raw (metres, nits) so they reformat with the current units */
+function planSummary(){
+  if(dirty.compute){dirty.compute=false;compute();}
+  const kit={};let lm=0,pix=null,cost=0,costN=0;
+  S.projectors.forEach(p=>{if(p.cost!=null){cost+=+p.cost;costN++;}const st=stats.proj[p.id];if(!st||!st.q.on)return;const q=st.q;
+    kit[kitName(q)]=(kit[kitName(q)]||0)+1;lm+=q.lm;if(st.dist&&st.tgt){const sz=q.Wc*st.dist/contentPx(q);pix=Math.max(pix||0,sz);}});
+  S.screens.forEach(x=>{if(x.cost!=null){cost+=+x.cost;costN++;}});
+  const scr=S.screens.map(x=>({x,st:stats.scr[x.id]})).filter(o=>o.st),lit=scr.filter(o=>o.st.cov>0);
+  const dim=lit.length?lit.reduce((a,b)=>b.st.avg<a.st.avg?b:a):null,ws=allWarnings();
+  return {kit:Object.entries(kit).map(([k,n])=>`${n} × ${k}`),lm,pix,target:S.target,
+    dim:dim?{avg:dim.st.avg,gain:dim.x.gain,name:dim.x.name}:null,
+    cov:scr.length?Math.min(...scr.map(o=>o.st.cov)):null,
+    uni:lit.length?Math.min(...lit.map(o=>o.st.mx>0?o.st.mn/o.st.mx:0)):null,
+    con:lit.length?Math.min(1e6,...lit.map(o=>o.st.contrast)):null,
+    shd:scr.length?Math.max(...scr.map(o=>o.st.shd)):null,
+    bad:ws.filter(w=>w.lvl==='bad').length,warn:ws.filter(w=>w.lvl==='warn').length,cost:costN?cost:null};}
+function nextOptName(){for(let i=0;;i++){const n='Option '+(i<26?String.fromCharCode(65+i):i+1);if(!S.options.some(o=>o.name===n))return n;}}
+function saveOption(){const o={id:uid('o'),name:nextOptName()};fillOption(o);S.options.push(o);S.activeOpt=o.id;save();render();toast(`Saved as ${o.name}`);}
+function fillOption(o){o.sum=planSummary();o.plan=planSnap();o.thumb=shot(480,300);o.at=new Date().toISOString();}
+function updateOption(o){fillOption(o);S.activeOpt=o.id;save();render();toast(`${o.name} updated`);}
+function loadOption(o,force){
+  if(!force&&!savedAs()){openModal('Load '+o.name,b=>{b.append(el('p','note','What’s on screen now hasn’t been saved as an option. Loading replaces it.'));
+    const r=el('div','row');r.append(btn('Save it as a new option, then load',()=>{saveOption();$('#modal').hidden=true;loadOption(o,true);},'btn sm pri'),btn('Load without saving',()=>{$('#modal').hidden=true;loadOption(o,true);},'btn sm danger'),btn('Cancel',()=>{$('#modal').hidden=true;}));b.append(r);});return;}
+  const keep={};OPT_SHARED.forEach(k=>{if(k in S)keep[k]=S[k];});
+  const cam={p:camera.position.clone(),t:controls.target.clone(),m:camMode};
+  S=Object.assign(baseState(),JSON.parse(JSON.stringify(o.plan)),keep);S.sel=null;S.activeOpt=o.id;afterLoad();
+  if(cam.m==='orbit'||cam.m==='top'){camera.position.copy(cam.p);controls.target.copy(cam.t);controls.update();}
+  o.plan=planSnap();/* store the loaded (normalised) form so it reads as saved */save();render();toast(`${o.name} loaded`);}
+function deleteOption(o){openModal('Delete '+o.name,b=>{b.append(el('p','note','The plan on screen is not affected.'));
+  const r=el('div','row');r.append(btn('Delete option',()=>{S.options=S.options.filter(x=>x!==o);if(S.activeOpt===o.id)S.activeOpt=null;(o.plan.projectors||[]).forEach(p=>dropImg(p.img));$('#modal').hidden=true;save();render();},'btn sm danger'),btn('Cancel',()=>{$('#modal').hidden=true;}));b.append(r);});}
+/* columns: [{name, sum, thumb, live}] → comparison table, best value per row marked */
+function compareHTML(cols){
+  const best=(f,hi)=>{const v=cols.map(c=>f(c.sum)),ok=v.filter(x=>x!=null);if(cols.length<2||ok.length<2||Math.min(...ok)===Math.max(...ok))return v.map(()=>false);const b=hi?Math.max(...ok):Math.min(...ok);return v.map(x=>x===b);};
+  const row=(label,f,fmt,hi)=>{const b=hi==null?cols.map(()=>false):best(f,hi);return `<tr><th scope="row">${label}</th>${cols.map((c,i)=>`<td class="${b[i]?'best':''}">${fmt(c.sum)}</td>`).join('')}</tr>`;};
+  const vs=s=>!s.dim?'<span class="pill bad">Unlit</span>':s.dim.avg>=s.target?'<span class="pill ok">Meets target</span>':s.dim.avg>=s.target*.7?'<span class="pill warn">Close</span>':'<span class="pill bad">Too dim</span>';
+  return `<table class="cmp"><thead><tr><th></th>${cols.map(c=>`<th>${esc(c.name)}${c.live?' <span class="muted">(on screen)</span>':''}</th>`).join('')}</tr></thead><tbody>`+
+    `<tr><th scope="row"></th>${cols.map(c=>`<td>${c.thumb?`<img class="cthumb" src="${c.thumb}" alt="${esc(c.name)}">`:''}</td>`).join('')}</tr>`+
+    row('Projectors',s=>null,s=>s.kit.length?s.kit.map(esc).join('<br>'):'none')+
+    row('Total lumens',s=>s.lm,s=>Math.round(s.lm).toLocaleString())+
+    row('Dimmest screen',s=>s.dim&&s.dim.avg,s=>s.dim?`${fmtL(s.dim.avg,s.dim.gain)} <span class="muted">${esc(s.dim.name)}</span><br>${vs(s)}`:vs(s),true)+
+    row('Least covered screen',s=>s.cov,s=>s.cov==null?'—':pct(s.cov),true)+
+    row('Lowest uniformity',s=>s.uni,s=>s.uni==null?'—':pct(s.uni),true)+
+    row('Lowest contrast',s=>s.con,s=>s.con==null?'—':s.con>=1e5?'∞':s.con.toFixed(0)+':1',true)+
+    row('Most shadowed',s=>s.shd,s=>s.shd==null?'—':pct(s.shd),false)+
+    row('Largest pixel',s=>s.pix,s=>fmtPix(s.pix),false)+
+    row('Problems',s=>s.bad*1000+s.warn,s=>`${s.bad?`<span class="bad">${s.bad} to fix</span>`:'0 to fix'} · ${s.warn} to check`,false)+
+    row('Cost',s=>s.cost,s=>money(s.cost),false)+'</tbody></table>';}
+function compareCols(){const cur=savedAs();const cols=S.options.map(o=>({name:o.name,sum:o.sum,thumb:o.thumb,live:cur===o}));
+  if(!cur)cols.push({name:'Unsaved changes',sum:planSummary(),thumb:null,live:true});return cols;}
+function renderOptions(){
+  const s=sec('Options',[btn('Save as new option',saveOption,'btn sm pri')]);
+  s.append(el('p','note','Try a version of the plan, save it as an option, change the projectors, screens or positions, and save again. The table compares them. Loading an option replaces what’s on screen.'));
+  const cur=savedAs();
+  if(S.options.length){const list=el('div','list');
+    S.options.forEach(o=>{const it=el('div','item optrow');it.setAttribute('aria-current',cur===o?'true':'false');
+      const t=el('img','othumb');t.src=o.thumb||'';t.alt='';
+      const mid=el('div');mid.style.minWidth='0';const nm=el('input');nm.type='text';nm.id='f-'+o.id+'-name';nm.value=o.name;nm.setAttribute('aria-label','Option name');nm.addEventListener('input',()=>{o.name=nm.value;save();});nm.addEventListener('change',()=>render());
+      mid.append(nm,el('div','sub',`${cur===o?'On screen · ':''}saved ${new Date(o.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}`));
+      const acts=el('div','row');acts.style.flexWrap='nowrap';
+      if(cur!==o)acts.append(btn('Load',()=>loadOption(o)));
+      if(S.activeOpt===o.id&&cur!==o)acts.append(btn('Save changes',()=>updateOption(o)));
+      acts.append(btn('×',()=>deleteOption(o),'btn sm danger'));acts.lastChild.setAttribute('aria-label','Delete '+o.name);
+      it.append(t,mid,acts);list.append(it);});
+    s.append(list);}
+  const w=el('div','tblwrap');w.dataset.ro='rcmp';s.append(w);
+  const g=el('div','grid2');const cu=el('input');cu.type='text';cu.id='f-g-currency';cu.value=S.currency||'$';cu.maxLength=4;cu.addEventListener('input',()=>{S.currency=cu.value;save();buildReportTables();});
+  g.append(fld('Currency symbol',cu));s.append(g);
+  s.append(el('p','note','Add costs (rental or purchase) on each projector and screen to see a total here.'));
+  panel.append(s);}
+function renderProposal(){
+  const P=S.proposal;const s=sec('Proposal sheet',[btn('Open proposal sheet',openSheet,'btn sm pri')]);
+  s.append(el('p','note','A printable page for a curator, venue or funder: renders of the space with the artwork, the equipment list, how it performs and what still needs checking. Print it or save it as a PDF. Set up the 3D view first; the sheet uses the current camera.'));
+  const g=el('div','grid2');const tx=(k,label,ph)=>{const i=el('input');i.type='text';i.id='f-prop-'+k;i.value=P[k]||'';i.placeholder=ph;i.addEventListener('input',()=>{P[k]=i.value;save();});return fld(label,i);};
+  g.append(tx('by','Prepared by','Your name'),tx('for','Prepared for','Venue, curator or funder'));s.append(g);
+  const ta=el('textarea','notes');ta.id='f-prop-notes';ta.value=P.notes||'';ta.placeholder='Concept, schedule, open questions…';ta.addEventListener('input',()=>{P.notes=ta.value;save();});
+  const nf=el('label','fld wide');nf.append(el('span','','Notes'),ta);s.append(nf);
+  if(S.options.length)s.append(chk(P,'compare','Include the options comparison',{after:save}));
+  panel.append(s);}
+
+/* ---------- snapshots of the 3D view for options and the proposal sheet ---------- */
+/* rendered at a fixed size and shape (w × h) so the result doesn't depend on the window */
+function shot(w,h,{view:v,top}={}){
+  const keepV=S.view,cam={p:camera.position.clone(),u:camera.up.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),fov:camera.fov};
+  if(camMoving)setLite(false);
+  if(v&&v!==S.view){S.view=v;compute();}else if(dirty.compute){dirty.compute=false;compute();}
+  if(top)frameScene(true);
+  renderer.setPixelRatio(1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  renderer.render(scene,camera);
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(renderer.domElement,0,0,w,h);
+  if(top){camera.position.copy(cam.p);camera.up.copy(cam.u);camera.quaternion.copy(cam.q);controls.target.copy(cam.t);}
+  camera.fov=cam.fov;renderer.setPixelRatio(camMoving?Math.min(1,FULL_PR):FULL_PR);resize();
+  if(S.view!==keepV){S.view=keepV;compute();}
+  return c.toDataURL('image/jpeg',.85);}
+
+/* ---------- proposal sheet: a printable page over the app ---------- */
+const VIEW_CAP={content:'The artwork in the space. Brightness follows the light that actually lands.',lum:'Brightness on every surface',edges:'Where each projector’s image lands',real:'Realistic glow, including room light',overlap:'Blend overlap',source:'Which projector lights each area'};
+function lumBar(){const [a,b]=scaleRange(),vals=[];for(let v=a;v<=b;v*=10)vals.push(v);
+  const stops=RAMP.map(([t,c])=>`rgb(${c.join(',')}) ${t*100}%`).join(',');
+  return `<div class="sh-legend"><span>${S.lumUnit==='lux'?'Light falling on surfaces (lux)':`Brightness (${lumUnitLabel()})`}</span><div class="sh-ramp" style="background:linear-gradient(90deg,${stops})"></div><div class="sh-ticks">${vals.map(v=>`<span style="left:${tFor(v)*100}%">${S.lumUnit==='fl'?(v/NITS_PER_FL).toFixed(v<10?1:0):v}</span>`).join('')}</div></div>`;}
+function sheetHTML(){
+  const P=S.proposal,hasArt=S.projectors.some(p=>p.on!==false&&p.img&&IMGS[p.img.key]);
+  const v1=hasArt?'content':S.view,v2=v1==='lum'?'edges':'lum';
+  const hero=shot(1800,1013,{view:v1}),img2=shot(1000,750,{view:v2}),img3=shot(1000,750,{view:'lum',top:true});
+  const sum=planSummary(),date=new Date().toLocaleDateString([], {year:'numeric',month:'long',day:'numeric'});
+  const meta=[P.for&&`For ${esc(P.for)}`,P.by&&`Prepared by ${esc(P.by)}`,date].filter(Boolean).join(' · ');
+  /* artwork */
+  const art=S.projectors.map(p=>{const st=stats.proj[p.id],ci=p.img&&IMGS[p.img.key];const q=st&&st.q,d=st&&st.dist;
+    const pic=ci?`<img src="${fitCanvas(ci.tex.image,700).toDataURL('image/jpeg',.85)}" alt="${esc(p.img.name)}">`:`<div class="sh-noart">${p.img?'Image not in this browser':'No artwork yet'}</div>`;
+    return `<figure class="sh-card">${pic}<figcaption><b><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</b>${p.on===false?' (off)':''}<br>${p.img?esc(p.img.name)+'<br>':''}${st&&st.tgt?`On ${esc(st.tgt.label)}`:'Not aimed at a surface'}${q&&d?` · ${fmtLen(q.Wc*d,1)} × ${fmtLen(q.Hc*d,1)} image, ${contentPx(q)} px wide`:''}</figcaption></figure>`;}).join('');
+  /* equipment */
+  const groups={};S.projectors.forEach(p=>{const st=stats.proj[p.id];if(!st)return;const q=st.q;const k=kitName(q)+'|'+q.lens.name;const g=groups[k]||(groups[k]={n:0,q,cost:0,costN:0,names:[]});g.n++;g.names.push(p.name);if(p.cost!=null){g.cost+=+p.cost;g.costN++;}});
+  let eq=Object.values(groups).map(g=>`<tr><td class="n">${g.n}</td><td>${esc(kitName(g.q))}<div class="muted">${esc(g.names.join(', '))}</div></td><td>${esc(g.q.lens.name.split(' (')[0])} · ${Math.round(g.q.m.lm).toLocaleString()} lm rated · ${g.q.m.rw} × ${g.q.m.rh}</td><td class="n">${g.costN?money(g.cost):'—'}</td></tr>`).join('');
+  eq+=S.screens.map(x=>`<tr><td class="n">1</td><td>${esc(x.name)}</td><td>${fmtLen(x.w,1)} × ${fmtLen(x.h,1)} ${x.type==='curved'?(x.convex?'convex':'curved')+' screen, R '+fmtLen(x.R,1):'flat screen'} · gain ${x.gain}</td><td class="n">${money(x.cost)}</td></tr>`).join('');
+  if(sum.cost!=null)eq+=`<tr class="tot"><td></td><td>Total of the costs entered</td><td></td><td class="n">${money(sum.cost)}</td></tr>`;
+  /* performance */
+  const perf=S.screens.map(x=>{const st=stats.scr[x.id];if(!st)return '';const v=!st.cov?'<span class="pill bad">Unlit</span>':st.avg>=S.target?'<span class="pill ok">Meets target</span>':st.avg>=S.target*.7?'<span class="pill warn">Close to target</span>':'<span class="pill bad">Too dim</span>';
+    return `<tr><td>${esc(x.name)}</td><td class="n">${fmtL(st.avg,x.gain)}</td><td>${v}</td><td class="n">${pct(st.cov)}</td><td class="n">${st.mx>0?pct(st.mn/st.mx):'—'}</td><td class="n">${isFinite(st.contrast)?st.contrast.toFixed(0)+':1':'∞'}</td></tr>`;}).join('');
+  const ws=allWarnings().sort((a,b)=>(a.lvl==='bad'?0:1)-(b.lvl==='bad'?0:1));
+  const cmp=S.options.length&&P.compare?`<section><h2>Options compared</h2><div class="sh-tbl">${compareHTML(compareCols())}</div><p class="sh-small">Best value in each row is highlighted.</p></section>`:'';
+  return `<div class="sh-bar"><b>Proposal sheet</b><span>Print it, or choose “Save as PDF” in the print dialog.</span><span class="sp"></span><button class="btn pri" type="button" data-sh="print">Print / save PDF</button><button class="btn" type="button" data-sh="close">Close</button></div>
+<article class="sh-page">
+<header class="sh-head"><div><div class="sh-kicker">Projection proposal</div><h1>${esc(S.name||'Untitled plan')}</h1><div class="sh-meta">${meta}</div></div></header>
+<figure class="sh-hero"><img src="${hero}" alt="3D view of the plan"><figcaption>${VIEW_CAP[v1]||''}</figcaption></figure>
+<div class="sh-two"><figure><img src="${img2}" alt=""><figcaption>${VIEW_CAP[v2]}</figcaption></figure><figure><img src="${img3}" alt=""><figcaption>Plan view from above, brightness</figcaption></figure></div>
+${lumBar()}
+<section><h2>The space</h2><p>${esc(venueText())}. Room light about ${S.ambient} lux; brightness target ${fmtL(S.target,1)}.</p></section>
+${S.projectors.length?`<section><h2>Artwork</h2><div class="sh-art">${art}</div></section>`:''}
+<section><h2>Equipment</h2><div class="sh-tbl"><table><thead><tr><th>Qty</th><th>Item</th><th>Detail</th><th>Cost</th></tr></thead><tbody>${eq||'<tr><td colspan="4">No equipment in this plan.</td></tr>'}</tbody></table></div></section>
+${S.screens.length?`<section><h2>How it performs</h2><div class="sh-tbl"><table><thead><tr><th>Screen</th><th>Average</th><th>Against target</th><th>Covered</th><th>Uniformity</th><th>Contrast</th></tr></thead><tbody>${perf}</tbody></table></div>${sum.pix?`<p class="sh-small">Largest projected pixel about ${fmtPix(sum.pix)} across (measured on the lens axis).</p>`:''}</section>`:''}
+${cmp}
+<section><h2>To resolve before ordering</h2>${ws.length?`<ul class="sh-warn">${ws.slice(0,14).map(w=>`<li class="${w.lvl}">${esc(w.t)}</li>`).join('')}${ws.length>14?`<li>and ${ws.length-14} more in the Report tab</li>`:''}</ul>`:'<p>Nothing flagged: no shadows, out-of-range lenses or people in beams.</p>'}</section>
+${P.notes&&P.notes.trim()?`<section><h2>Notes</h2><p class="sh-notes">${esc(P.notes.trim())}</p></section>`:''}
+<footer class="sh-foot">Planning estimates made with BeamerBuddy. Lumens are rated values derated ${S.derate}% for calibration and ageing. Confirm lens choice and shift range with the manufacturers’ lens calculators before ordering.</footer>
+</article>`;}
+function openSheet(){const sh=$('#sheet');sh.innerHTML=sheetHTML();sh.hidden=false;sh.scrollTop=0;document.body.classList.add('printing');$('#modal').hidden=true;sh.querySelector('[data-sh="close"]').focus();}
+function closeSheet(){const sh=$('#sheet');sh.hidden=true;sh.innerHTML='';document.body.classList.remove('printing');}
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-sh]');if(!b)return;if(b.dataset.sh==='print')window.print();else closeSheet();});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').hidden)closeSheet();});
+$('#sheetBtn').addEventListener('click',openSheet);
 
 /* ---------- Catalog ---------- */
 const NP={mfr:'',name:'',lm:10000,rw:1920,rh:1200,tech:'',fam:''},NL={name:'',min:1.2,max:1.8,lm:100,note:''};
@@ -2398,7 +2627,7 @@ $('#skpBtn').addEventListener('click',()=>openModal('Export to SketchUp',b=>{
 function aimAt(p,pt){const L=lensPos(p);const d=pt.clone().sub(L);p.yaw=+(Math.atan2(-d.x,-d.z)/D2R).toFixed(2);p.pitch=+(Math.atan2(d.y,Math.hypot(d.x,d.z))/D2R).toFixed(2);}
 function zoomForWidth(p,width,dist){const m=modelOf(p);const [a,b]=lensRange(p);const tr=dist/width;p.zoom=b>a?clamp((tr-a)/(b-a),0,1):0;}
 function preset(name){
-  const ns=baseState();S=ns;
+  const ns=freshState();S=ns;
   if(name==='basic'){
     S.name='Basic gallery';S.room={...S.room,L:12,W:9,H:4};S.ambient=1;S.target=100;
     const sc=newScreen({name:'Wall screen',w:6,h:3.375,aspect:'16:9',x:4.5,z:.04,elev:.4,gain:1});S.screens.push(sc);
@@ -2530,7 +2759,7 @@ const WZ_ASPECT={'16:9':1.78,'4:3':1.33,'1:1':1,'2.39:1':2.39,'9:16':.5625};
 let WZ=null;
 function wzDefaults(){return {step:0,space:'gallery',room:'medium',W:9,L:12,H:4,surface:'wall',fill:true,width:4,aspect:'16:9',light:'dim',place:'back'};}
 /* the scene the answers describe, without a projector yet */
-function wzScene(a){const ns=baseState();ns.units=S?S.units:'ft';ns.lib=LIB;ns.wizard={...a};ns.name='My mockup';S=ns;
+function wzScene(a){const ns=freshState();ns.units=S?S.units:'ft';ns.lib=LIB;ns.wizard={...a};ns.name='My mockup';S=ns;
   const L=WZ_LIGHT[a.light];S.ambient=L.amb;S.target=L.target;
   if(a.space==='theatre'){S.mode='theatre';S.th=thDefaults();}
   else if(a.space==='outdoor'){S.mode='outdoor';}
@@ -2671,7 +2900,7 @@ $('#fileBtn').addEventListener('click',()=>openModal('Save or load a plan',b=>{
   const fi=el('input');fi.type='file';fi.accept='.json,application/json';fi.id='f-plan-file';fi.addEventListener('change',()=>{const f=fi.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{ta.value=rd.result;};rd.readAsText(f);});
   const fl=el('label','fld');fl.append(el('span','','Open a plan file'),fi);
   b.append(r,fl);
-  const r2=el('div','row');r2.append(btn('Start empty room',()=>{S=baseState();S.name='New gallery';$('#modal').hidden=true;afterLoad();},'btn sm danger'));b.append(r2);
+  const r2=el('div','row');r2.append(btn('Start empty room',()=>{S=freshState();S.name='New gallery';$('#modal').hidden=true;afterLoad();},'btn sm danger'));b.append(r2);
 }));
 $('#resetBtn').addEventListener('click',()=>openModal('Reset the plan',b=>{
   b.append(el('p','note','This replaces the current plan with a basic interior gallery: a 12 × 9 × 4 m room, one 6 m 16:9 wall screen, one projector aimed and zoomed to fill it, and two visitors. Copy your plan code from Save / load first if you want to keep it.'));

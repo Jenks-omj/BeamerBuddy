@@ -11,8 +11,12 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
   risers, rear-projection screens
 - Indoor gallery, theatre (proscenium, stage, apron, raked house, balcony), outdoor sloped site, or an imported SketchUp export (.dae / .obj / .stl / .glb)
 - Brightness heatmaps in nits, foot-lamberts or lux, image-edge coverage view, blend overlap
-- Content preview: give each projector a JPG and see it projected on every surface, with falloff, overlap and
-  shadows (images are kept in the browser, not in the plan code)
+- Artwork preview: give each projector an image (JPG, PNG or WebP; drop it on the Artwork section) and see it
+  projected on every surface, with falloff, overlap and shadows (images are kept in the browser, not in the plan code)
+- Options: save versions of a plan (different projectors, screens or positions) and compare them side by side:
+  brightness against target, coverage, uniformity, contrast, shadows, pixel size, problems and cost
+- Proposal sheet: a printable page (or PDF) for a curator, venue or funder with renders of the space and the
+  artwork, the equipment list with costs, how each screen performs, the options comparison and open issues
 - Shadow checks for audience members, performers and instruments
 - Floor-plan dimensions, like a drafting top view: distance square to each screen face, to the surrounding walls
   (not outdoors), and height above the floor. Projector measurements are taken from the center of the projector body
