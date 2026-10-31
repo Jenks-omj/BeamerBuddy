@@ -18,8 +18,12 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
 - Proposal sheet: a printable page (or PDF) for a curator, venue or funder with renders of the space and the
   artwork, the equipment list with costs, how each screen performs, the options comparison and open issues
 - Shadow checks for audience members, performers and instruments
-- Floor-plan dimensions, like a drafting top view: distance square to each screen face, to the surrounding walls
-  (not outdoors), and height above the floor. Projector measurements are taken from the center of the projector body
+- Dimensions on the selected object: height, the nearest wall each way and its screen (square to the face and off
+  centre). Click a number and type a distance (12, 12' 6", 3.8 m) to move the object exactly there. Projector
+  measurements are taken from the center of the projector body
+- Measure tool: click any two points to get the distance, with the floor and height parts. Ends snap to lenses,
+  screen corners and edges, people and risers, and measurements follow those objects when they move
+- Top view is a true plan (no perspective), like a drafted floor plan
 - Export to SketchUp as COLLADA (.dae): venue, screens, risers, projectors, beams and people as named groups,
   optionally with the brightness map painted on as textures. With an imported model, the export uses that
   model's own coordinates so it drops back into the original .skp in place

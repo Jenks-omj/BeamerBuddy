@@ -78,8 +78,12 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .ghelp dl{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;margin:0}
 .ghelp dt{font-family:var(--f-mono);font-size:11px;white-space:nowrap}.ghelp dd{margin:0;color:var(--muted)}
 .ghelp kbd{font-family:var(--f-mono);font-size:10.5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 4px;background:var(--raise)}
-.tag.gtag{pointer-events:auto;cursor:pointer}.tag.gtag.sel{border-color:var(--accent)}
-.tag.gtag .gx{border:0;background:transparent;color:var(--bad);font-weight:700;cursor:pointer;padding:0 0 0 6px;font-size:13px;line-height:1}
+.tag.gtag{pointer-events:auto;cursor:pointer}
+.tag.mtag{border-color:var(--accent)}.tag.mtag .mv{font-weight:600;color:var(--ink);margin-right:6px}.tag.mtag .gx{pointer-events:auto}
+.dtag .ed{pointer-events:auto;cursor:text;font-weight:500;color:var(--ink);border-bottom:1px dashed var(--accent)}
+.dtag .ed:hover{background:var(--accent-soft)}
+.dtag .edin{pointer-events:auto;font:inherit;width:auto;padding:0 3px;border:1px solid var(--accent);border-radius:2px;background:var(--raise);color:var(--ink)}.tag.gtag.sel{border-color:var(--accent)}
+.tag.gtag .gx,.tag.mtag .gx{border:0;background:transparent;color:var(--bad);font-weight:700;cursor:pointer;padding:0 0 0 6px;font-size:13px;line-height:1}
 .grow{display:flex;gap:4px;align-items:stretch}.grow .item{flex:1;min-width:0}
 select,input[type=number],input[type=text]{background:var(--raise);border:1px solid var(--line);border-radius:5px;padding:4px 6px;min-width:0}
 .lbl{font-family:var(--f-disp);font-weight:600;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
@@ -287,15 +291,16 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
         <dt><kbd>Del</kbd> / <span style="color:var(--bad)">×</span></dt><dd>Delete the selected guide</dd>
         <dt><kbd>Alt</kbd> + drag</dt><dd>Move objects without snapping</dd>
         <dt><kbd>Esc</kbd></dt><dd>Cancel; again to leave the tool</dd></dl></div>
-      <div class="chip" id="dimnote" hidden>Floor-plan dimensions and height above the floor. All projector measurements are taken from the center of the projector body.</div></div>
+      <div class="chip" id="dimnote" hidden>Click an underlined number to type a distance</div></div>
       <div class="viewbtns">
         <div class="seg" id="dispSeg" role="group" aria-label="Surface display"><button data-v="lum">Luminance</button><button data-v="edges">Image edges</button><button data-v="content">Content</button></div>
         <div class="seg" id="camSeg" role="group" aria-label="Camera"><button data-v="orbit">Orbit</button><button data-v="top">Top</button><button data-v="pov">Lens view</button></div>
         <button class="btn sm" id="beamBtn" aria-pressed="true">Beams</button>
+        <button class="btn sm" id="measBtn" aria-pressed="false" title="Measure between any two points: click one, then another. Snaps to projector lenses, screen corners and edges, people, risers, walls and the floor. Measurements stay and follow the objects.">Measure</button>
         <button class="btn sm" id="guideBtn" aria-pressed="false" title="Tape-measure guides: click a wall, screen or the floor and drag out a dotted floor line at a distance from the wall. Type a number while dragging for an exact distance, V for a vertical line, Esc to cancel.">Guide</button>
         <button class="btn sm" id="fastBtn" aria-pressed="true" title="While the camera moves: render at lower resolution and hide beams, image-edge outlines, model edges, dimensions and labels. Full detail returns when the camera stops.">Fast orbit</button>
         <div class="brk"></div>
-        <div class="seg" id="distSeg" role="group" aria-label="Distances" title="Floor-plan dimensions, like a drafting top view: distance square to each screen face, to the walls around the object, and height above the floor. Projectors measure from the center of the body. Selected: everything for the selected object. All: height and screen distances for every projector, screen and riser."><button data-v="off">Dims off</button><button data-v="sel">Selected</button><button data-v="all">All</button></div>
+        <button class="btn sm" id="dimBtn" aria-pressed="true" title="Distances for the selected object: height, the nearest walls and its screen. Click a number to type an exact distance and the object moves there.">Dims</button>
       </div>
       <div id="shiftAlert" role="status" aria-live="polite" hidden></div>
       <div id="legend"></div>
@@ -863,8 +868,8 @@ function thDefaults(){return {stageW:18,stageD:11,stageH:1.0,flyH:16,apron:1.8,a
 /* a new plan keeps the saved options, so trying an example or the wizard doesn't lose them */
 function freshState(){const ns=baseState();if(S){ns.options=S.options||[];ns.currency=S.currency;ns.proposal=S.proposal||ns.proposal;}return ns;}
 function baseState(){return {name:'Untitled plan',units:'ft',mode:'indoor',room:{L:14,W:10,H:4.5,wallGain:.85,floorGain:.3,ceilGain:.8,walls:true,floor:true,ceil:true},
-  site:{L:70,W:60,rise:1,run:12,dir:0,gain:.18},th:thDefaults(),model:modelDefaults(),ambient:1,derate:85,uniformity:90,target:100,quality:'fine',beams:true,dist:'off',view:'lum',lumUnit:'nits',
-  projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null,
+  site:{L:70,W:60,rise:1,run:12,dir:0,gain:.18},th:thDefaults(),model:modelDefaults(),ambient:1,derate:85,uniformity:90,target:100,quality:'fine',beams:true,dist:'sel',view:'lum',lumUnit:'nits',
+  projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null,measures:[],dimsV:1,
   options:[],currency:'$',proposal:{by:'',for:'',notes:'',compare:true}};}
 
 /* ============================== GEOMETRY HELPERS ============================== */
@@ -916,7 +921,12 @@ const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));renderer.localClippingEnabled=true;
 view.prepend(renderer.domElement);
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(50,1,.05,2000);
+const PCAM=new THREE.PerspectiveCamera(50,1,.05,2000);
+/* Top uses a true plan camera (orthographic): one scale everywhere, like a drafted floor plan. userData.vh = view height in metres */
+const OCAM=new THREE.OrthographicCamera(-1,1,1,-1,.05,4000);OCAM.userData.vh=20;
+let camera=PCAM;
+function fitCam(c,aspect){if(c.isOrthographicCamera){const h=c.userData.vh/2;c.left=-h*aspect;c.right=h*aspect;c.top=h;c.bottom=-h;}else c.aspect=aspect;c.updateProjectionMatrix();}
+const viewAspect=()=>{const r=view.getBoundingClientRect();return r.width/Math.max(1,r.height);};
 const controls=new THREE.OrbitControls(camera,renderer.domElement);
 controls.enableDamping=true;controls.dampingFactor=.12;
 scene.add(new THREE.HemisphereLight(0xffffff,0x444444,.9));
@@ -931,7 +941,7 @@ readTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readTheme();dirty.objs=dirty.color=dirty.surf=true;});
 new MutationObserver(()=>{readTheme();dirty.objs=dirty.color=dirty.surf=true;}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
-function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/Math.max(1,r.height);camera.updateProjectionMatrix();}
+function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);const a=r.width/Math.max(1,r.height);fitCam(PCAM,a);fitCam(OCAM,a);}
 new ResizeObserver(resize).observe(view);
 
 /* ---------- surfaces (sampled grids) ---------- */
@@ -1864,6 +1874,10 @@ function renderReport(){
   if(S.guides.length){const sg=sec('Guides');const wg=el('div','tblwrap');
     wg.innerHTML=`<table><thead><tr><th>Guide</th><th>Runs</th><th>Position</th></tr></thead><tbody>${S.guides.map(g=>`<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(g.color)};margin-right:6px"></span>${esc(g.name)}</td><td>${RUN_NAME[g.run]}</td><td>${esc(guideText(g))}</td></tr>`).join('')}</tbody></table>`;
     sg.append(wg);panel.append(sg);}
+  if(S.measures.length){const sm=sec('Measurements',[btn('Clear all',()=>{S.measures=[];save();render();},'btn sm danger')]);const wm=el('div','tblwrap');
+    wm.innerHTML=`<table><thead><tr><th>From</th><th>To</th><th>Distance</th><th>Along floor</th><th>Height</th></tr></thead><tbody>${S.measures.map(m=>{const a=endPos(m.a),b=endPos(m.b);if(!a||!b)return '';const q=measInfo(a,b);
+      return `<tr><td>${esc(endName(m.a))}</td><td>${esc(endName(m.b))}</td><td class="n">${fmtLen(q.tot)}</td><td class="n">${fmtLen(q.plan)}</td><td class="n">${fmtLen(q.rise)}</td></tr>`;}).join('')}</tbody></table>`;
+    sm.append(wm);panel.append(sm);}
   const s3=sec('Warnings');const w3=el('ul','msgs');w3.dataset.ro='rwarn';s3.append(w3);panel.append(s3);
   const s4=sec('How the numbers are made');s4.append(el('p','note',`Each surface point receives E = (lumens ÷ image area at 1 m) × cos(incidence) ÷ (axial distance² × cos(off-axis angle)), summed over every projector that reaches it without being blocked by a screen or a person. Luminance = E × gain ÷ π (nits); 1 fL = 3.426 nits. Lumens are spec values × lens factor × output % × derate. Contrast is (projected + ambient) ÷ ambient luminance. These are planning estimates: confirm lens choice and shift range with the Christie and Barco lens calculators before ordering.`));panel.append(s4);
 }
@@ -1916,6 +1930,7 @@ function copyReport(){
   lines.push('','PROJECTORS');
   S.projectors.forEach(p=>{const st=stats.proj[p.id];if(!st)return;const q=st.q;lines.push(`- ${p.name}: ${q.m.mfr} ${q.m.name}, ${q.lens.name} at ${q.tr.toFixed(2)}:1; position X ${fmtLen(p.x)} Z ${fmtLen(p.z)} H ${fmtLen(p.h)} yaw ${p.yaw}° pitch ${p.pitch}°; throw ${fmtLen(st.dist)}; lands on ${st.tgt?st.tgt.label:'nothing'}`);});
   if(S.guides.length){lines.push('','GUIDES');S.guides.forEach(g=>lines.push(`- ${g.name}: ${RUN_NAME[g.run]}, ${guideText(g)}`));}
+  if(S.measures.length){lines.push('','MEASUREMENTS');S.measures.forEach(m=>{const a=endPos(m.a),b=endPos(m.b);if(a&&b){const q=measInfo(a,b);lines.push(`- ${endName(m.a)} to ${endName(m.b)}: ${fmtLen(q.tot)} (along floor ${fmtLen(q.plan)}, height ${fmtLen(q.rise)})`);}});}
   lines.push('','WARNINGS');allWarnings().forEach(w=>lines.push('- '+w.t));
   copyText(lines.join('\n'));
 }
@@ -1960,7 +1975,7 @@ function loadOption(o,force){
   const keep={};OPT_SHARED.forEach(k=>{if(k in S)keep[k]=S[k];});
   const cam={p:camera.position.clone(),t:controls.target.clone(),m:camMode};
   S=Object.assign(baseState(),JSON.parse(JSON.stringify(o.plan)),keep);S.sel=null;S.activeOpt=o.id;afterLoad();
-  if(cam.m==='orbit'||cam.m==='top'){camera.position.copy(cam.p);controls.target.copy(cam.t);controls.update();}
+  if(cam.m==='orbit'){camera.position.copy(cam.p);controls.target.copy(cam.t);controls.update();}else if(cam.m==='top')setCam('top');
   o.plan=planSnap();/* store the loaded (normalised) form so it reads as saved */save();render();toast(`${o.name} loaded`);}
 function deleteOption(o){openModal('Delete '+o.name,b=>{b.append(el('p','note','The plan on screen is not affected.'));
   const r=el('div','row');r.append(btn('Delete option',()=>{S.options=S.options.filter(x=>x!==o);if(S.activeOpt===o.id)S.activeOpt=null;(o.plan.projectors||[]).forEach(p=>dropImg(p.img));$('#modal').hidden=true;save();render();},'btn sm danger'),btn('Cancel',()=>{$('#modal').hidden=true;}));b.append(r);});}
@@ -2016,15 +2031,16 @@ function renderProposal(){
 /* ---------- snapshots of the 3D view for options and the proposal sheet ---------- */
 /* rendered at a fixed size and shape (w × h) so the result doesn't depend on the window */
 function shot(w,h,{view:v,top}={}){
-  const keepV=S.view,cam={p:camera.position.clone(),u:camera.up.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),fov:camera.fov};
+  const keepV=S.view,keepCam=camera,keepObj=controls.object;if(top){camera=OCAM;controls.object=OCAM;}
+  const cam={p:camera.position.clone(),u:camera.up.clone(),q:camera.quaternion.clone(),t:controls.target.clone(),fov:camera.fov,zoom:camera.zoom,vh:camera.userData.vh};
   if(camMoving)setLite(false);
   if(v&&v!==S.view){S.view=v;compute();}else if(dirty.compute){dirty.compute=false;compute();}
-  if(top)frameScene(true);
-  renderer.setPixelRatio(1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  if(top)frameScene(true,w/h);
+  renderer.setPixelRatio(1);renderer.setSize(w,h,false);fitCam(camera,w/h);
   renderer.render(scene,camera);
   const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(renderer.domElement,0,0,w,h);
-  if(top){camera.position.copy(cam.p);camera.up.copy(cam.u);camera.quaternion.copy(cam.q);controls.target.copy(cam.t);}
-  camera.fov=cam.fov;renderer.setPixelRatio(camMoving?Math.min(1,FULL_PR):FULL_PR);resize();
+  if(top){camera.position.copy(cam.p);camera.up.copy(cam.u);camera.quaternion.copy(cam.q);controls.target.copy(cam.t);camera.zoom=cam.zoom;camera.userData.vh=cam.vh;}
+  camera.fov=cam.fov;camera=keepCam;controls.object=keepObj;renderer.setPixelRatio(camMoving?Math.min(1,FULL_PR):FULL_PR);resize();
   if(S.view!==keepV){S.view=keepV;compute();}
   return c.toDataURL('image/jpeg',.85);}
 
@@ -2197,9 +2213,15 @@ function updateReadouts(){
 
 /* ============================== CAMERA, PICKING, DRAG ============================== */
 let camMode='orbit';
-function frameScene(top){const {W,L}=siteDims();const H=S.mode==='indoor'?S.room.H:S.mode==='theatre'?S.th.houseH:S.mode==='model'&&MODELGEO?MODELGEO.size[1]:10;const c=V(W/2,H*.35,L/2);controls.target.copy(c);const D=Math.max(W,L);
-  if(top){camera.position.set(W/2,D*1.25+H,L/2+.001);}else{camera.position.set(W*1.05,H*1.6+D*.35,L*1.35);}camera.up.set(0,1,0);camera.fov=50;camera.updateProjectionMatrix();controls.update();}
+function frameScene(top,aspect=viewAspect()){const {W,L}=siteDims();const H=S.mode==='indoor'?S.room.H:S.mode==='theatre'?S.th.houseH:S.mode==='model'&&MODELGEO?MODELGEO.size[1]:10;const c=V(W/2,H*.35,L/2);controls.target.copy(c);const D=Math.max(W,L);
+  if(top){/* straight down, front wall (z = 0) at the top; fit the whole site with a margin */
+    c.y=0;controls.target.copy(c);camera.position.set(W/2,H+D+20,L/2+.001);camera.up.set(0,1,0);camera.userData.vh=Math.max(L,W/aspect)*1.3;camera.zoom=1;fitCam(camera,aspect);}
+  else{camera.position.set(W*1.05,H*1.6+D*.35,L*1.35);camera.up.set(0,1,0);camera.fov=50;camera.updateProjectionMatrix();}
+  if(controls.object===camera)controls.update();}
 function setCam(m){camMode=m;document.querySelectorAll('#camSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===m?'true':'false'));controls.enabled=m!=='pov'&&m!=='person';
+  /* Top: plan camera, left-drag pans instead of orbiting so the plan stays square */
+  const want=m==='top'?OCAM:PCAM;if(camera!==want){camera=want;controls.object=want;}
+  controls.enableRotate=m!=='top';controls.mouseButtons.LEFT=m==='top'?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;controls.touches.ONE=m==='top'?THREE.TOUCH.PAN:THREE.TOUCH.ROTATE;
   if(m==='orbit')frameScene(false);if(m==='top')frameScene(true);
   if(m==='pov'){const p=(S.sel&&S.sel.kind==='proj'&&S.projectors.find(x=>x.id===S.sel.id))||S.projectors[0];if(!p){toast('Add a projector first');setCam('orbit');return;}povId=p.id;$('#hint').textContent=`Looking through ${p.name}’s lens · choose Orbit to leave`;}
   else if(m!=='person')$('#hint').textContent='Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';}
@@ -2216,7 +2238,7 @@ function setMouse(e){const r=renderer.domElement.getBoundingClientRect();mouse.x
 function groundPlane(){const s=slope(),d=S.site.dir*D2R;const {W,L}=siteDims();const n=V(-s*Math.sin(d),1,-s*Math.cos(d)).normalize();return new THREE.Plane().setFromNormalAndCoplanarPoint(n,V(W/2,0,L/2));}
 let drag=null;
 renderer.domElement.addEventListener('pointerdown',e=>{
-  if(camMode==='pov'||camMode==='person')return;if(guideTool){guideDown(e);return;}setMouse(e);const hit=ray.intersectObjects(pickables,false)[0];if(!hit)return;
+  if(camMode==='pov'||camMode==='person')return;if(guideTool){guideDown(e);return;}if(measTool){measDown(e);return;}setMouse(e);const hit=ray.intersectObjects(pickables,false)[0];if(!hit)return;
   const pk=hit.object.userData.pick;const arr=pk.kind==='proj'?S.projectors:pk.kind==='scr'?S.screens:pk.kind==='rsr'?S.risers:S.people;const obj=arr.find(o=>o.id===pk.id);if(!obj)return;
   const by=pk.kind==='proj'?baseAt(obj.x,obj.z,obj.lvl):pk.kind==='ppl'?personBase(obj):groundY(obj.x,obj.z);
   const plane=S.mode==='outdoor'?groundPlane():new THREE.Plane(V(0,1,0),-by);
@@ -2224,7 +2246,8 @@ renderer.domElement.addEventListener('pointerdown',e=>{
   drag={plane,pk,obj,ox:obj.x-gp.x,oz:obj.z-gp.z,moved:false,id:e.pointerId};controls.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);
   if(!S.sel||S.sel.id!==obj.id)select(pk.kind,obj.id);
 });
-renderer.domElement.addEventListener('pointermove',guideMove);
+renderer.domElement.addEventListener('pointermove',guideMove);renderer.domElement.addEventListener('pointermove',measMove);
+renderer.domElement.addEventListener('pointerup',measUp);
 renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;setMouse(e);const gp=V();if(!ray.ray.intersectPlane(drag.plane,gp))return;const {W,L}=siteDims();const pad=S.mode==='outdoor'?50:S.mode==='model'?20:0;
   drag.obj.x=+clamp(gp.x+drag.ox,-pad,W+pad).toFixed(3);drag.obj.z=+clamp(gp.z+drag.oz,-pad,L+pad).toFixed(3);snapToGuides(drag.pk.kind,drag.obj,e.altKey);drag.moved=true;draft=true;
   if(drag.pk.kind==='scr'||drag.pk.kind==='rsr'){dirty.surf=true;}dirty.objs=true;dirty.compute=true;});
@@ -2260,11 +2283,13 @@ function applyAutoMount(p,quiet){const {k,note}=pickMount(p);if(k!==mountOf(p))s
 function projCenter(p){return lensPos(p).addScaledVector(projBasis(p).f,-projBody(p)[2]/2);}
 /* the venue floor under a point: stage decks and risers are ignored */
 function floorY(x,z){if(S.mode==='theatre'){const g=thG();return Math.max(0,z-g.zA)*g.rake;}return S.mode==='indoor'?0:groundY(x,z);}
+function refOf(kind,o){return kind==='proj'?projCenter(o):kind==='scr'?screenWorld(o,.5,0).p:kind==='rsr'?V(o.x,groundY(o.x,o.z)+o.h,o.z):V(o.x,personBase(o),o.z);}
+function objById(id){for(const [kind,a] of [['proj',S.projectors],['scr',S.screens],['rsr',S.risers||[]],['ppl',S.people]]){const o=a.find(x=>x.id===id);if(o)return {kind,o};}return null;}
 function dimPoints(){const out=[];
-  S.projectors.forEach(p=>out.push({id:p.id,t:p.name,pos:projCenter(p)}));
-  S.screens.forEach(s=>out.push({id:s.id,t:s.name,pos:screenWorld(s,.5,0).p,scr:s}));
-  (S.risers||[]).forEach(r=>out.push({id:r.id,t:r.name,pos:V(r.x,groundY(r.x,r.z)+r.h,r.z)}));
-  S.people.forEach((h,i)=>out.push({id:h.id,t:personLabel(h,i),pos:V(h.x,personBase(h),h.z),ppl:true}));return out;}
+  S.projectors.forEach(p=>out.push({id:p.id,t:p.name,kind:'proj',obj:p,pos:refOf('proj',p)}));
+  S.screens.forEach(s=>out.push({id:s.id,t:s.name,kind:'scr',obj:s,pos:refOf('scr',s),scr:s}));
+  (S.risers||[]).forEach(r=>out.push({id:r.id,t:r.name,kind:'rsr',obj:r,pos:refOf('rsr',r)}));
+  S.people.forEach((h,i)=>out.push({id:h.id,t:personLabel(h,i),kind:'ppl',obj:h,pos:refOf('ppl',h),ppl:true}));return out;}
 /* plan view of a screen (its mid-height line, tilt ignored): d = distance square to the face (+ in front), lat = offset from its centre line (+ right when facing it) */
 function toScreenPlan(s,x,z){const c=Math.cos(s.yaw*D2R),sn=Math.sin(s.yaw*D2R),dx=x-s.x,dz=z-s.z;const lx=dx*c-dz*sn,lz=dx*sn+dz*c;
   let ux=lx,uz=0,nx=0,nz=1,edge=false;
@@ -2282,20 +2307,54 @@ function wallsAt(x,z,y){
     [['−X wall','x',-1,0],['+X wall','x',1,0],['−Z wall','z',0,-1],['+Z wall','z',0,1]].forEach(([t,ax,dx,dz])=>{const d=V(dx,0,dz);
       const h=bvhRay(V(x,y,z),d,500)||bvhRay(V(x,floorY(x,z)+1.2,z),d,500);if(h)out.push([t,ax,ax==='x'?h.point.x:h.point.z]);});return out;}
   return [];}
-/* every dimension for one object: lines (a→b, optional leg), a tag for the 3D view and a row for the side panel */
-function dimsFor(A,walls){const out=[],{x,z}=A.pos,f=floorY(x,z),at=(px,pz)=>V(px,floorY(px,pz),pz);
-  out.push({k:'y',a:V(x,f,z),b:A.pos.clone(),tag:`<i class="y">${A.scr?'Bottom edge':'Height'} ${fmtLen(A.pos.y-f)}</i>`,row:[A.scr?'Bottom edge above floor':'Height above floor',fmtLen(A.pos.y-f)]});
+/* every dimension for one object: lines (a→b, optional leg), a tag for the 3D view, a row for the side panel, and e: what typing
+   a new value changes. Numbers in .ed spans can be clicked and typed over */
+const edSpan=(p,t)=>`<span class="ed" data-p="${p}" title="Click, type a distance, press Enter">${t}</span>`;
+function dimsFor(A,walls){const out=[],{x,z}=A.pos,f=floorY(x,z),at=(px,pz)=>V(px,floorY(px,pz),pz),yEd=A.kind==='proj'||A.kind==='scr',hy=A.pos.y-f;
+  out.push({k:'y',m:hy,e:yEd?{t:'y'}:null,a:V(x,f,z),b:A.pos.clone(),tag:`<i class="y">${A.scr?'Bottom edge':'Height'} ${yEd?edSpan('v',fmtLen(hy)):fmtLen(hy)}</i>`,row:[A.scr?'Bottom edge above floor':'Height above floor',fmtLen(hy)]});
   if(walls)wallsAt(x,z,A.pos.y).forEach(([t,ax,v])=>{const b=ax==='x'?at(v,z):at(x,v);const m=Math.abs(ax==='x'?v-x:v-z);
-    out.push({k:ax,a:at(x,z),b,tag:`<i class="d">${esc(t)}</i>${fmtLen(m)}`,row:['To '+t,fmtLen(m)]});});
+    out.push({k:ax,m,e:{t:'wall',ax,v},a:at(x,z),b,tag:`<i class="d">${esc(t)}</i>${edSpan('v',fmtLen(m))}`,row:['To '+t,fmtLen(m)]});});
   S.screens.forEach(s=>{if(A.scr===s)return;const r=toScreenPlan(s,x,z),side=Math.abs(r.lat)<.0005?'on':r.lat<0?'left of':'right of';
-    const perp=`${fmtLen(Math.abs(r.d))}${r.d<0?' behind':''}${r.edge?' to its end':''}`;
-    out.push({k:'s',a:at(x,z),b:at(...r.foot),leg:arcOf(s)?null:[at(...r.foot),at(s.x,s.z)],
-      tag:`<i class="d">${esc(s.name)}</i><i class="z">⟂ ${perp}</i><i class="x">${side==='on'?'on centre':fmtLen(Math.abs(r.lat))+' '+(side==='left of'?'L':'R')}</i>`,
+    const pd=fmtLen(Math.abs(r.d)),perp=`${pd}${r.d<0?' behind':''}${r.edge?' to its end':''}`;
+    out.push({k:'s',e:{t:'scr',s,d:r.d,lat:r.lat},a:at(x,z),b:at(...r.foot),leg:arcOf(s)?null:[at(...r.foot),at(s.x,s.z)],
+      tag:`<i class="d">${esc(s.name)}</i><i class="z">⟂ ${edSpan('perp',pd)}${r.d<0?' behind':''}${r.edge?' to its end':''}</i><i class="x">${side==='on'?edSpan('lat','on centre'):edSpan('lat',fmtLen(Math.abs(r.lat)))+' '+(side==='left of'?'L':'R')}</i>`,
       row:[`To ${s.name} (square to face)`,`${perp} · ${side==='on'?'on centre line':fmtLen(Math.abs(r.lat))+' '+side+' centre'}`]});});
   return out;}
-function distPairs(){const m=S.dist||'off';if(m==='off'||camMode==='pov')return [];const pts=dimPoints();
-  if(m==='sel'){const a=S.sel&&pts.find(o=>o.id===S.sel.id);return a?dimsFor(a,true).map(d=>({...d,id:a.id})):[];}
-  return pts.filter(o=>!o.ppl).flatMap(a=>dimsFor(a,false).map(d=>({...d,id:a.id})));}
+/* what the 3D view shows for the selected object: height, the nearest wall each way, and its screen (a projector's target, else the nearest) */
+function liveDims(A){const all=dimsFor(A,true),out=all.filter(d=>d.k==='y');
+  ['x','z'].forEach(ax=>{const ws=all.filter(d=>d.e&&d.e.t==='wall'&&d.k===ax);if(ws.length)out.push(ws.reduce((a,b)=>a.m<=b.m?a:b));});
+  const sc=all.filter(d=>d.k==='s');if(sc.length){const t=A.kind==='proj'?targetScreen(A.obj):null;out.push(sc.find(d=>d.e.s===t)||sc.reduce((a,b)=>Math.abs(a.e.d)<=Math.abs(b.e.d)?a:b));}
+  return out;}
+/* typed lengths: 12 · 12.5 · 12' 6" · 12 6 (feet and inches) · 150" · 3.8 m · 380 cm; a bare number is in the current units */
+function parseLen(t){t=String(t).trim().toLowerCase().replace(/[′’]/g,"'").replace(/[″”]/g,'"');if(!t)return null;const n='(\\d*\\.?\\d+)';let m;
+  if((m=t.match(new RegExp(`^${n}\\s*(?:'|ft|feet|foot)\\s*(?:${n}\\s*(?:"|in|inch|inches)?)?$`))))return (+m[1]+(m[2]?+m[2]/12:0))/FT;
+  if((m=t.match(new RegExp(`^${n}\\s*(?:"|in|inch|inches)$`))))return +m[1]*.0254;
+  if((m=t.match(new RegExp(`^${n}\\s*(mm|cm|m)$`))))return +m[1]*{m:1,cm:.01,mm:.001}[m[2]];
+  if(S.units==='ft'&&(m=t.match(new RegExp(`^${n}\\s+${n}$`))))return (+m[1]+ +m[2]/12)/FT;
+  if((m=t.match(new RegExp(`^${n}$`))))return fromD(+m[1]);return null;}
+/* move the object so the clicked dimension reads v metres */
+function applyDim(dim,part,v){const hit=objById(dim.id);if(!hit)return;const {kind,o}=hit,ref=()=>refOf(kind,o);
+  if(dim.e.t==='y'){const p=ref(),cur=p.y-floorY(p.x,p.z);if(kind==='proj')o.h=+(o.h+v-cur).toFixed(4);else o.elev=+(o.elev+v-cur).toFixed(4);}
+  else if(dim.e.t==='wall'){const {ax,v:w}=dim.e,c=ref()[ax];o[ax]=+(o[ax]+w+(c>=w?1:-1)*v-c).toFixed(4);}
+  else{const s=dim.e.s,c=Math.cos(s.yaw*D2R),sn=Math.sin(s.yaw*D2R);
+    /* lateral runs along the screen's own x axis; square distance along the face normal at the foot (curved screens settle in a few steps) */
+    for(let it=0;it<6;it++){const p=ref(),r=toScreenPlan(s,p.x,p.z);let dx,dz,err;
+      if(part==='lat'){err=(r.lat<0?-1:1)*v-r.lat;dx=c;dz=-sn;}
+      else{err=(r.d<0?-1:1)*v-r.d;const fx=p.x-r.foot[0],fz=p.z-r.foot[1],fl=Math.hypot(fx,fz),k=r.d<0?-1:1;if(fl>1e-6){dx=fx/fl*k;dz=fz/fl*k;}else{dx=sn;dz=c;}}
+      if(Math.abs(err)<1e-4)break;o.x+=dx*err;o.z+=dz*err;}
+    o.x=+o.x.toFixed(4);o.z=+o.z.toFixed(4);}
+  if(kind==='proj'&&o.autoMount)applyAutoMount(o,true);changed(kind==='scr'||kind==='rsr'?'surf':'obj');render();}
+function editDim(tag,b,dim,part){if(tag._edit)return;tag._edit=true;
+  const cur=part==='lat'?Math.abs(dim.e.lat):part==='perp'?Math.abs(dim.e.d):dim.m;
+  const inp=el('input','edin');inp.type='text';inp.value=String(+toD(cur).toFixed(2));inp.size=Math.max(4,inp.value.length+1);inp.setAttribute('aria-label','Distance in '+S.units);
+  b.replaceWith(inp);tag._bw=0;inp.focus();inp.select();
+  const done=ok=>{if(!tag._edit)return;tag._edit=false;tag._h='';if(!ok)return;const v=parseLen(inp.value);
+    if(v==null||v<0){toast(`Type a distance, like 12, 12.5, 12' 6" or 3.8 m`);return;}applyDim(dim,part,v);};
+  inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();done(true);}else if(e.key==='Escape'){e.preventDefault();done(false);}});
+  inp.addEventListener('blur',()=>done(false));}
+labelsEl.addEventListener('pointerdown',e=>{const b=e.target.closest('.ed');if(!b)return;e.stopPropagation();e.preventDefault();
+  const tag=b.closest('.tag'),dim=distLast[+tag.dataset.id.split(':').pop()];if(dim&&dim.e)editDim(tag,b,dim,b.dataset.p);});
+function distPairs(){if(S.dist==='off'||camMode==='pov'||!S.sel)return [];const a=dimPoints().find(o=>o.id===S.sel.id);return a?liveDims(a).map(d=>({...d,id:a.id})):[];}
 const distLines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,depthTest:false,transparent:true,opacity:.9}));
 distLines.renderOrder=10;distLines.frustumCulled=false;scene.add(distLines);
 let distLast=[];
@@ -2303,11 +2362,11 @@ function updateDistances(){const dims=distPairs();distLast=dims;const P=[],C=[];
   const col={x:TC['--ax-x'],y:TC['--ax-y'],z:TC['--ax-z'],s:TC['--accent']};
   const seg=(a,b,c)=>{P.push(a.x,a.y,a.z,b.x,b.y,b.z);C.push(c.r,c.g,c.b,c.r,c.g,c.b);};
   dims.forEach(d=>{seg(d.a,d.b,col[d.k]);if(d.leg)seg(d.leg[0],d.leg[1],TC['--edge']);});
+  measSegs(seg);
   distLines.geometry.dispose();const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));distLines.geometry=g;distLines.visible=P.length>0;
-  $('#dimnote').hidden=!(S.dist&&S.dist!=='off'&&camMode!=='pov');}
-function setDist(v){S.dist=v;document.querySelectorAll('#distSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v?'true':'false'));
-  if(v==='sel'&&!S.sel)toast('Select an object to measure from it');save();}
-document.querySelectorAll('#distSeg button').forEach(b=>b.addEventListener('click',()=>setDist(b.dataset.v)));
+  $('#dimnote').hidden=!dims.some(d=>d.e);}
+function setDist(v){S.dist=v;$('#dimBtn').setAttribute('aria-pressed',v!=='off'?'true':'false');save();}
+$('#dimBtn').addEventListener('click',()=>setDist(S.dist==='off'?'sel':'off'));
 
 /* ============================== GUIDES ============================== */
 /* dotted reference lines that run along one axis: run 'x' = across the room (pinned by depth z and height y), 'z' = front to back
@@ -2354,7 +2413,7 @@ function addGuide(run,over){const g=newGuide(run,over);const dup=S.guides.find(x
 
 /* ---------- tape-measure tool: click a wall / screen / floor, drag away from it, release (or click again) to drop a guide ---------- */
 const GUIDE_HINT='Guide tool: drag out guides from a wall, screen or the floor (keys below)';
-function setGuideTool(on){guideTool=on;$('#guideBtn').setAttribute('aria-pressed',on?'true':'false');$('#guideHelp').hidden=!on;renderer.domElement.style.cursor=on?'crosshair':'';
+function setGuideTool(on){guideTool=on;if(on&&measTool)setMeasTool(false);$('#guideBtn').setAttribute('aria-pressed',on?'true':'false');$('#guideHelp').hidden=!on;renderer.domElement.style.cursor=on?'crosshair':'';
   if(!on)cancelGuide();$('#hint').textContent=on?GUIDE_HINT:'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';}
 /* what a click hit: the wall the guide is measured from (axis + unit vector into the room) and the run along that wall.
    A floor or ceiling click measures from the nearest wall, starting under the cursor */
@@ -2397,6 +2456,71 @@ window.addEventListener('keydown',e=>{if(!guideTool||typing(e))return;
   else if(e.key==='Enter'){const v=parseFloat(gDrag.typed);if(isFinite(v)&&v>=0){gDrag.t=fromD(v);gDrag.g=guideFromDrag(gDrag);gDrag.typed='';commitGuide();}e.preventDefault();return;}
   else return;
   e.preventDefault();e.stopImmediatePropagation();gDrag.g=guideFromDrag(gDrag);buildGuides();},true);
+
+/* ============================== MEASURE ============================== */
+/* point-to-point tape: click a start and an end. Ends snap to named points on objects (stored by object id, so a measurement follows
+   the object when it moves) or land on a wall, screen or the floor (stored as a fixed point). S.measures = [{id, a, b}] */
+const SCR_PTS=[[.5,.5,'centre'],[0,0,'bottom-left corner'],[1,0,'bottom-right corner'],[0,1,'top-left corner'],[1,1,'top-right corner'],[.5,0,'bottom edge'],[.5,1,'top edge'],[0,.5,'left edge'],[1,.5,'right edge']];
+const RSR_PTS=[[0,0,'top centre'],[-1,-1,'top corner'],[1,-1,'top corner'],[-1,1,'top corner'],[1,1,'top corner']];
+let measTool=false,measA=null,measHover=null,mDown=null;
+function endPos(e){const f=a=>(a||[]).find(o=>o.id===e.id);
+  if(e.k==='proj'){const p=f(S.projectors);return p?(e.pt==='lens'?lensPos(p):projCenter(p)):null;}
+  if(e.k==='scr'){const s=f(S.screens);return s?screenWorld(s,e.u,e.v).p:null;}
+  if(e.k==='rsr'){const r=f(S.risers);if(!r)return null;const [cx,cz]=RSR_PTS[e.c]||RSR_PTS[0];return V(cx*r.w/2,r.h,cz*r.d/2).applyMatrix4(riserMatrix(r));}
+  if(e.k==='ppl'){const h=f(S.people);return h?V(h.x,personBase(h)+(e.pt==='eyes'?personH(h)-.11:0),h.z):null;}
+  return V(e.x,e.y,e.z);}
+function endName(e){const f=a=>(a||[]).find(o=>o.id===e.id);
+  if(e.k==='proj'){const p=f(S.projectors);return p?`${p.name} ${e.pt==='lens'?'lens':'body centre'}`:'';}
+  if(e.k==='scr'){const s=f(S.screens),n=SCR_PTS.find(q=>q[0]===e.u&&q[1]===e.v);return s?`${s.name} ${n?n[2]:'point'}`:'';}
+  if(e.k==='rsr'){const r=f(S.risers);return r?`${r.name} ${(RSR_PTS[e.c]||RSR_PTS[0])[2]}`:'';}
+  if(e.k==='ppl'){const i=S.people.findIndex(o=>o.id===e.id);return i<0?'':`${personLabel(S.people[i],i)} ${e.pt==='eyes'?'eyes':'feet'}`;}
+  return e.t||'point';}
+function measAnchors(){const out=[];
+  S.projectors.forEach(p=>{out.push({k:'proj',id:p.id,pt:'lens'},{k:'proj',id:p.id,pt:'body'});});
+  S.screens.forEach(s=>SCR_PTS.forEach(([u,v])=>out.push({k:'scr',id:s.id,u,v})));
+  (S.risers||[]).forEach(r=>RSR_PTS.forEach((q,c)=>out.push({k:'rsr',id:r.id,c})));
+  S.people.forEach(h=>{out.push({k:'ppl',id:h.id,pt:'feet'},{k:'ppl',id:h.id,pt:'eyes'});});
+  return out;}
+/* what the cursor would pick: the nearest named point within 14 px, otherwise whatever surface is under it */
+function measSnap(e){setMouse(e);const r=renderer.domElement.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let best=null,bd=14;
+  for(const a of measAnchors()){const p=endPos(a);if(!p)continue;const v=p.clone().project(camera);if(v.z>1||v.z<-1)continue;
+    const d=Math.hypot((v.x+1)/2*r.width-mx,(1-v.y)/2*r.height-my);if(d<bd){bd=d;best={e:a,pos:p};}}
+  if(best)return best;
+  const hit=castRay(ray.ray.origin,ray.ray.direction,surfaces.filter(s=>!s.isModel).map(s=>s.mesh));
+  if(!hit)return null;const sf=surfaces.find(s=>s.key===hit.key),p=hit.point;
+  return {e:{k:'pt',x:+p.x.toFixed(4),y:+p.y.toFixed(4),z:+p.z.toFixed(4),t:sf?sf.label:'model surface'},pos:p.clone()};}
+function measInfo(a,b){return {tot:a.distanceTo(b),plan:Math.hypot(b.x-a.x,b.z-a.z),rise:Math.abs(b.y-a.y)};}
+/* lines for updateDistances: the tape, its floor/height legs when it slopes, and a small cross at each end */
+function measSegs(seg){if(camMode==='pov')return;const ac=TC['--accent'],ed=TC['--edge'];
+  const draw=(a,b)=>{seg(a,b,ac);const m=measInfo(a,b);if(m.plan>.02&&m.rise>.02){const lo=a.y<b.y?a:b,hi=lo===a?b:a,c=V(hi.x,lo.y,hi.z);seg(lo,c,ed);seg(c,hi,ed);}
+    [a,b].forEach(p=>{const k=.08;seg(p.clone().add(V(-k,0,0)),p.clone().add(V(k,0,0)),ac);seg(p.clone().add(V(0,0,-k)),p.clone().add(V(0,0,k)),ac);seg(p.clone().add(V(0,-k,0)),p.clone().add(V(0,k,0)),ac);});};
+  const keep=S.measures.filter(m=>endPos(m.a)&&endPos(m.b));if(keep.length!==S.measures.length){S.measures=keep;save();}
+  S.measures.forEach(m=>draw(endPos(m.a),endPos(m.b)));
+  if(measTool&&measA&&measHover)draw(measA.pos,measHover.pos);
+  else if(measTool&&measHover){const p=measHover.pos,k=.12;seg(p.clone().add(V(-k,0,0)),p.clone().add(V(k,0,0)),ac);seg(p.clone().add(V(0,0,-k)),p.clone().add(V(0,0,k)),ac);seg(p.clone().add(V(0,-k,0)),p.clone().add(V(0,k,0)),ac);}}
+function measText(a,b,ea,eb,id){const m=measInfo(a,b);
+  return `<span class="mv" title="${esc(endName(ea)+' to '+endName(eb))}">${fmtLen(m.tot)}</span>${m.plan>.02&&m.rise>.02?`<i class="d"> floor ${fmtLen(m.plan)} · height ${fmtLen(m.rise)}</i>`:''}${id?`<button type="button" class="gx" data-mdel="${id}" title="Delete this measurement" aria-label="Delete measurement">×</button>`:''}`;}
+function measLabels(items){if(camMode==='pov')return;
+  S.measures.forEach(m=>{const a=endPos(m.a),b=endPos(m.b);if(a&&b)items.push({id:'m:'+m.id,dist:true,cls:'mtag',pos:a.clone().lerp(b,.5),h:measText(a,b,m.a,m.b,m.id)});});
+  if(!measTool||!measHover)return;
+  if(measA)items.push({id:'m:live',dist:true,pos:measA.pos.clone().lerp(measHover.pos,.5),h:measText(measA.pos,measHover.pos,measA.e,measHover.e)});
+  items.push({id:'m:snap',dist:true,dh:true,pos:measHover.pos,h:`<i class="d">${esc(endName(measHover.e))}</i>`});}
+const MEAS_HINT='Measure: click a start point, then an end point · snaps to lenses, screen corners and edges, people, risers · Esc to stop';
+function setMeasTool(on){measTool=on;measA=null;measHover=null;$('#measBtn').setAttribute('aria-pressed',on?'true':'false');
+  if(on&&guideTool)setGuideTool(false);renderer.domElement.style.cursor=on?'crosshair':'';
+  $('#hint').textContent=on?MEAS_HINT:'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';}
+/* a click (not a drag, which still orbits) sets the start, then the end */
+function measDown(e){mDown={x:e.clientX,y:e.clientY};}
+function measUp(e){if(!measTool||!mDown)return;const moved=Math.hypot(e.clientX-mDown.x,e.clientY-mDown.y)>5;mDown=null;if(moved)return;
+  const s=measSnap(e);if(!s){toast('Click a projector, screen, person, wall or the floor.');return;}
+  if(!measA){measA=s;return;}
+  if(s.pos.distanceTo(measA.pos)<.005)return;
+  S.measures.push({id:uid('m'),a:measA.e,b:s.e});measA=null;save();if(tab==='rep')render();}
+function measMove(e){if(!measTool||e.buttons)return;measHover=measSnap(e);}
+function deleteMeasure(id){S.measures=S.measures.filter(m=>m.id!==id);save();if(tab==='rep')render();}
+labelsEl.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-mdel]');if(!b)return;e.stopPropagation();e.preventDefault();deleteMeasure(b.dataset.mdel);});
+window.addEventListener('keydown',e=>{if(!measTool||typing(e)||e.key!=='Escape')return;if(measA)measA=null;else setMeasTool(false);e.preventDefault();});
+$('#measBtn').addEventListener('click',()=>setMeasTool(!measTool));
 
 /* ---------- snapping: a dragged object's floor position locks onto guides near it. Floor and vertical guides work like a
    floor plan (any height); a raised guide only grabs objects near its height ---------- */
@@ -2441,20 +2565,20 @@ function renderGuides(){const w=wallNames();
 function updateLabels(){
   const items=[];S.projectors.forEach(p=>items.push({id:p.id,t:p.name,c:p.color,pos:lensPos(p).add(V(0,.45,0))}));
   S.screens.forEach(s=>items.push({id:s.id,t:s.name,c:null,pos:screenWorld(s,.5,1).p.add(V(0,.25,0))}));
-  guideLabels(items);
+  guideLabels(items);measLabels(items);
   distLast.forEach((d,i)=>items.push({id:'d:'+d.id+':'+i,dist:true,dh:d.k==='y',pos:d.k==='y'?d.b:d.a.clone().lerp(d.b,d.k==='s'?.62:.38),h:d.tag}));
   const r=renderer.domElement.getBoundingClientRect();const seen=new Set(),placed=[];
   /* guide labels go last and step aside from labels already placed, so crossing guides never print on top of each other */
-  items.sort((a,b)=>(a.cls==='gtag')-(b.cls==='gtag'));
+  items.sort((a,b)=>(a.cls==='gtag'||a.cls==='mtag')-(b.cls==='gtag'||b.cls==='mtag'));
   items.forEach(it=>{let d=labelsEl.querySelector(`[data-id="${it.id}"]`);if(!d){d=el('div',(it.dist?'tag dtag':'tag')+(it.cls?' '+it.cls:''));d.dataset.id=it.id;labelsEl.append(d);}seen.add(it.id);if(it.dist)d.classList.toggle('dh',!!it.dh);/* !! matters: toggle(x, undefined) flips the class every frame */if(it.cls)d.classList.toggle('sel',!!it.sel);
-    const html=it.h||(it.c?`<b style="background:${it.c}"></b>`:'')+esc(it.t);if(d._h!==html){d.innerHTML=html;d._h=html;d._bw=0;}
+    const html=it.h||(it.c?`<b style="background:${it.c}"></b>`:'')+esc(it.t);if(d._h!==html&&!d._edit){d.innerHTML=html;d._h=html;d._bw=0;}
     const v=it.pos.clone().project(camera);const vis=v.z<1&&v.z>-1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.1&&camMode!=='pov';if(d.hidden!==!vis)d.hidden=!vis;if(!vis)return;
     /* whole pixels only: sub-pixel creep while the camera settles makes text shimmer */
     let x=Math.round((v.x+1)/2*r.width),y=Math.round((1-v.y)/2*r.height);
     if(!d._bw){d._bw=d.offsetWidth;d._bh=d.offsetHeight;}const w=d._bw,h=d._bh;
     const box=yy=>it.dist?(it.dh?[x+12,yy-h/2,w,h]:[x-w/2,yy-h/2,w,h]):[x-w/2,yy-1.3*h,w,h];
     const hits=b=>placed.some(q=>b[0]<q[0]+q[2]&&q[0]<b[0]+b[2]&&b[1]<q[1]+q[3]&&q[1]<b[1]+b[3]);
-    if(it.cls==='gtag'&&hits(box(y)))for(const k of [1,-1,2,-2,3,-3,4,-4]){const yy=y+k*(h+3);if(!hits(box(yy))){y=yy;break;}}
+    if((it.cls==='gtag'||it.cls==='mtag')&&hits(box(y)))for(const k of [1,-1,2,-2,3,-3,4,-4]){const yy=y+k*(h+3);if(!hits(box(yy))){y=yy;break;}}
     placed.push(box(y));
     if(d._x!==x){d.style.left=x+'px';d._x=x;}if(d._y!==y){d.style.top=y+'px';d._y=y;}});
   labelsEl.querySelectorAll('.tag').forEach(d=>{if(!seen.has(d.dataset.id))d.remove();});
@@ -2913,14 +3037,14 @@ function setView(v){S.view=v;$('#viewMode').value=v;document.querySelectorAll('#
 $('#viewMode').addEventListener('change',e=>setView(e.target.value));
 document.querySelectorAll('#dispSeg button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 $('#lumUnit').addEventListener('change',e=>{S.lumUnit=e.target.value;dirty.color=true;save();render();});
-function syncHeader(){$('#sceneName').value=S.name;document.querySelectorAll('#unitsSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.units?'true':'false'));$('#viewMode').value=S.view;document.querySelectorAll('#dispSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view?'true':'false'));$('#lumUnit').value=S.lumUnit;$('#beamBtn').setAttribute('aria-pressed',S.beams?'true':'false');document.querySelectorAll('#distSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(S.dist||'off')?'true':'false'));}
-function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
+function syncHeader(){$('#dimBtn').setAttribute('aria-pressed',S.dist!=='off'?'true':'false');$('#sceneName').value=S.name;document.querySelectorAll('#unitsSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.units?'true':'false'));$('#viewMode').value=S.view;document.querySelectorAll('#dispSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view?'true':'false'));$('#lumUnit').value=S.lumUnit;$('#beamBtn').setAttribute('aria-pressed',S.beams?'true':'false');}
+function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
   syncHeader();dirty.surf=dirty.objs=dirty.compute=true;setCam('orbit');save();render();}
 
 function restoreModel(){if(S.mode!=='model'||!S.model.name)return;if(MODELFILE&&MODELFILE.name===S.model.name&&RAWMODEL){rebuildModel();return;}
   idbGet().then(v=>{if(v&&v.name===S.model.name){loadModelData(v.name,v.ext,v.data,false);}else{MODELMSG=`Import ${S.model.name} again to see the model on this device.`;render();}}).catch(()=>{MODELMSG='This browser blocked storage. Import the model file again.';render();});}
 /* ============================== BOOT ============================== */
-loadLib();S=load();const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
+loadLib();S=load();const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
 S.units='ft';/* the app always opens in feet; the m / ft switch still changes it for the session */
 try{const t=localStorage.getItem('throwline:tab');if(t)tab=t;}catch(e){}
 resize();syncHeader();buildSurfaces();buildObjects();compute();loadContent();setCam('orbit');setTab(tab);dirty.surf=dirty.objs=false;dirty.compute=false;
