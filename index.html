@@ -2401,12 +2401,20 @@ function buildGuides(){disposeGroup(G.guides);
 /* a label on each guide, at the point nearest the orbit target, plus the live tape-measure readout while dragging one out */
 function guideLabels(items){
   if(S.guideText!==false)(S.guides||[]).forEach(g=>{const [a,b]=guideEnds(g),d=b.clone().sub(a),k=clamp(controls.target.clone().sub(a).dot(d)/Math.max(1e-9,d.lengthSq()),.04,.96);
-    items.push({id:'g:'+g.id,dist:true,cls:'gtag',sel:g.id===guideSel,pos:guideAt(g,k),h:`<i class="d">${esc(g.name)}</i>${esc(guideText(g))}${guideTool||g.id===guideSel?`<button type="button" class="gx" data-gdel="${g.id}" title="Delete this guide" aria-label="Delete ${esc(g.name)}">×</button>`:''}`});});
+    items.push({id:'g:'+g.id,dist:true,cls:'gtag',sel:g.id===guideSel,pos:guideAt(g,k),h:`<i class="d gname" title="Double-click to rename">${esc(g.name)}</i>${esc(guideText(g))}${guideTool||g.id===guideSel?`<button type="button" class="gx" data-gdel="${g.id}" title="Delete this guide" aria-label="Delete ${esc(g.name)}">×</button>`:''}`});});
   if(gDrag&&gDrag.g)items.push({id:'g:drag',dist:true,pos:(([A,B])=>A.lerp(B,.5))(tapeEnds(gDrag)),h:`<i class="d">${esc(gDrag.from)}</i>${gDrag.typed?esc(gDrag.typed)+' '+S.units+' ↵':fmtLen(gDrag.t)}`});}
 function selectGuide(id){guideSel=id;buildGuides();if(tab==='venue')render();}
 function deleteGuide(id){const g=S.guides.find(x=>x.id===id);if(!g)return;S.guides=S.guides.filter(x=>x!==g);if(guideSel===id)guideSel=null;changed('obj');render();toast(`Deleted ${g.name}`);}
-labelsEl.addEventListener('pointerdown',e=>{const t=e.target.closest('.gtag');if(!t)return;e.stopPropagation();e.preventDefault();
+labelsEl.addEventListener('pointerdown',e=>{const t=e.target.closest('.gtag');if(!t||e.target.closest('.edin'))return;e.stopPropagation();e.preventDefault();
   const del=e.target.closest('[data-gdel]');if(del){deleteGuide(del.dataset.gdel);return;}selectGuide(t.dataset.id.slice(2));});
+/* double-click a guide's name in the 3D view to rename it in place: Enter or clicking away keeps it, Esc cancels */
+function renameGuide(tag,g){const nm=tag.querySelector('.gname');if(!nm||tag._edit)return;tag._edit=true;
+  const inp=el('input','edin');inp.type='text';inp.value=g.name;inp.size=Math.max(8,g.name.length+2);inp.setAttribute('aria-label','Guide name');
+  nm.replaceWith(inp);tag._bw=0;inp.focus();inp.select();
+  const done=ok=>{if(!tag._edit)return;tag._edit=false;tag._h='';const v=inp.value.trim();if(ok&&v&&v!==g.name){g.name=v;save();if(tab==='venue')render();}};
+  inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();done(true);}else if(e.key==='Escape'){e.preventDefault();done(false);}});
+  inp.addEventListener('blur',()=>done(true));}
+labelsEl.addEventListener('dblclick',e=>{const t=e.target.closest('.gtag');if(!t||e.target.closest('.edin,[data-gdel]'))return;const g=S.guides.find(x=>x.id===t.dataset.id.slice(2));if(g)renameGuide(t,g);});
 function sameGuide(a,b){return a.run===b.run&&(a.run==='x'||Math.abs(a.x-b.x)<.005)&&(a.run==='z'||Math.abs(a.z-b.z)<.005)&&(a.run==='y'||(!!a.floor===!!b.floor&&(a.floor||Math.abs(a.y-b.y)<.005)));}
 function addGuide(run,over){const g=newGuide(run,over);const dup=S.guides.find(x=>sameGuide(x,g));
   if(dup){guideSel=dup.id;buildGuides();toast(`${dup.name} is already there`);if(tab!=='venue')setTab('venue');else render();return dup;}S.guides.push(g);guideSel=g.id;changed('obj');if(tab!=='venue')setTab('venue');else render();return g;}
@@ -2537,7 +2545,7 @@ function snapToGuides(kind,o,alt){guideSnap=null;if(!S.snap||alt||!S.guides.leng
 /* ---------- panel: Venue → Guides ---------- */
 function renderGuides(){const w=wallNames();
   const s=sec('Guides',[btn('+ Across',()=>addGuide('x')),btn('+ Front–back',()=>addGuide('z')),btn('+ Vertical',()=>addGuide('y'))]);
-  s.append(el('p','note','Dotted lines on the floor at set distances from the walls, like a floor plan or tape on the deck. Add one here, or turn on Guide in the 3D view and drag one out from a wall, screen or the floor. Dragged projectors, screens, risers and people snap over nearby guides at any height (hold Alt to drag without snapping).'));
+  s.append(el('p','note','Dotted lines on the floor at set distances from the walls, like a floor plan or tape on the deck. Add one here, or turn on Guide in the 3D view and drag one out from a wall, screen or the floor. Dragged projectors, screens, risers and people snap over nearby guides at any height (hold Alt to drag without snapping). To rename a guide, double-click its name in the 3D view, or select it here and change Name.'));
   const list=el('div','list');
   S.guides.forEach(g=>{const it=el('button','item');it.type='button';it.setAttribute('aria-current',g.id===guideSel?'true':'false');const d=el('span','dot');d.style.background=g.color;
     const mid=el('div');mid.style.minWidth='0';mid.append(el('div','nm',esc(g.name)),el('div','sub',esc(RUN_NAME[g.run]+' · '+guideText(g))));
