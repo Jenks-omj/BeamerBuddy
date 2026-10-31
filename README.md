@@ -18,6 +18,9 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
 - Proposal sheet: a printable page (or PDF) for a curator, venue or funder with renders of the space and the
   artwork, the equipment list with costs, how each screen performs, the options comparison and open issues
 - Shadow checks for audience members, performers and instruments
+- Crowd areas: drag a rectangle on the floor and it fills with standing or seated people at the occupant load in
+  IBC Table 1004.5 (5 sq ft each standing, 7 on chairs, 15 at tables and chairs), with varied adult heights, all facing
+  the nearest screen. Shadow and in-beam warnings are grouped per area
 - Dimensions on the selected object: height, the nearest wall each way and its screen (square to the face and off
   centre). Click a number and type a distance (12, 12' 6", 3.8 m) to move the object exactly there. Projector
   measurements are taken from the center of the projector body
