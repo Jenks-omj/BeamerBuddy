@@ -13,6 +13,9 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
 - Flat and curved screens: curved left to right (up to full 360°), top to bottom, or both ways as a dish;
   risers, rear-projection screens
 - Indoor gallery, theatre (proscenium, stage, apron, raked house, balcony), outdoor sloped site, or an imported SketchUp export (.dae / .obj / .stl / .glb)
+- Venue display: draw the room or imported model in a different colour, shaded by face direction, with a grid or
+  checker pattern, see-through, or as lines only, so beams, screens and equipment stand out (display only; light
+  readings don't change). Presets: Plain, Clay, Blueprint, See-through, Lines only
 - Brightness heatmaps in nits, foot-lamberts or lux, image-edge coverage view, blend overlap
 - Artwork preview: give each projector an image (JPG, PNG or WebP; drop it on the Artwork section) and see it
   projected on every surface, with falloff, overlap and shadows (images are kept in the browser, not in the plan code)

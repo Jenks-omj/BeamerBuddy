@@ -870,8 +870,8 @@ function newRiser(over={}){return Object.assign({id:uid('r'),name:'Riser '+((S&&
 function thDefaults(){return {stageW:18,stageD:11,stageH:1.0,flyH:16,apron:1.8,apronW:14,proW:13,proH:7.5,houseW:20,houseL:24,houseH:11,rise:1,run:12,
   seatW:15,seatD:15,seatFront:2.5,rowPitch:.95,seatPitch:.55,bal:true,balH:5.5,balD:7,balRows:5,wallGain:.12,stageGain:.08,cycGain:.8};}
 /* a new plan keeps the saved options, so trying an example or the wizard doesn't lose them */
-function freshState(){const ns=baseState();if(S){ns.options=S.options||[];ns.currency=S.currency;ns.proposal=S.proposal||ns.proposal;}return ns;}
-function baseState(){return {name:'Untitled plan',units:'ft',mode:'indoor',room:{L:14,W:10,H:4.5,wallGain:.85,floorGain:.3,ceilGain:.8,walls:true,floor:true,ceil:true},
+function freshState(){const ns=baseState();if(S){ns.options=S.options||[];ns.currency=S.currency;ns.proposal=S.proposal||ns.proposal;ns.look=S.look;}return ns;}
+function baseState(){return {name:'Untitled plan',units:'ft',mode:'indoor',look:lookDefaults(),room:{L:14,W:10,H:4.5,wallGain:.85,floorGain:.3,ceilGain:.8,walls:true,floor:true,ceil:true},
   site:{L:70,W:60,rise:1,run:12,dir:0,gain:.18},th:thDefaults(),model:modelDefaults(),ambient:1,derate:85,uniformity:90,target:100,quality:'fine',beams:true,dist:'sel',view:'lum',lumUnit:'nits',
   projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null,measures:[],crowds:[],dimsV:1,
   options:[],currency:'$',proposal:{by:'',for:'',notes:'',compare:true}};}
@@ -989,7 +989,7 @@ function buildSurfaces(){
       mk('wL','Left wall',L,H,(u,v)=>({p:V(0,v*H,u*L),n:V(1,0,0)}),R.wallGain);
       mk('wR','Right wall',L,H,(u,v)=>({p:V(W,v*H,u*L),n:V(-1,0,0)}),R.wallGain);
     }
-    const box=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W,H,L)),new THREE.LineBasicMaterial({color:TC['--edge']}));box.position.set(W/2,H/2,L/2);G.aux.add(box);
+    const box=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W,H,L)),new THREE.LineBasicMaterial({color:TC['--edge']}));box.position.set(W/2,H/2,L/2);box.userData.vedge=true;G.aux.add(box);
   }else if(S.mode==='model'){buildModelSurfaces(q);
   }else if(S.mode==='theatre'){buildTheatre(rs);
   }else{
@@ -1097,7 +1097,7 @@ function makeMeshSurface(key,label,tris,gain,twoSided,target){
   const geo=new THREE.BufferGeometry();const PA=new Float32Array(P),NA=new Float32Array(Nn);geo.setAttribute('position',new THREE.BufferAttribute(PA,3));const col=new Float32Array(N*3);geo.setAttribute('color',new THREE.BufferAttribute(col,3));geo.setIndex(ind);
   const cut=modelCutPlanes();
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,clippingPlanes:cut}));mesh.userData.surfKey=key;G.surf.add(mesh);
-  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(tris),3)),25),new THREE.LineBasicMaterial({color:TC['--edge'],transparent:true,opacity:.55,clippingPlanes:cut}));edges.userData.model=true;G.aux.add(edges);
+  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(tris),3)),25),new THREE.LineBasicMaterial({color:TC['--edge'],transparent:true,opacity:.55,clippingPlanes:cut}));edges.userData.model=edges.userData.vedge=true;G.aux.add(edges);
   return {key,kind:'model',isModel:true,label,owner:key,rear:twoSided,nu:0,nv:0,N,P:PA,N3:NA,col,mesh,gain,ref:null,E:new Float32Array(N),cnt:new Uint8Array(N),src:new Int8Array(N),sh:new Uint8Array(N)};
 }
 function modelCutPlanes(){if(!MODELGEO||(+S.model.cut)>=.999)return [];return [new THREE.Plane(V(0,-1,0),MODELGEO.size[1]*(+S.model.cut)+.001)];}
@@ -1160,7 +1160,7 @@ function renderModel(){
   b.append(g);b.append(el('p','note','COLLADA files carry their own units, so “File units” only applies to OBJ, STL and glTF. Rotate so the main projection wall faces +Z if you want the wall buttons on the Screens tab to line up.'));panel.append(b);
   const c=sec('Surfaces & floors');const g2=el('div','grid2');
   g2.append(fld('Model surface gain',num(M,'gain',{kind:'n',step:.05,min:0,max:2,id:'f-model-gain',on:'surf'})),fld('Floor search height',num(M,'floorH',{min:.2,max:500,id:'f-model-floorh',on:'model'})));
-  const cut=el('input');cut.type='range';cut.min=.05;cut.max=1;cut.step=.01;cut.id='f-model-cut';cut.value=M.cut;cut.addEventListener('input',()=>{M.cut=+cut.value;const cp=modelCutPlanes();surfaces.forEach(s=>{if(s.isModel)s.mesh.material.clippingPlanes=cp;});G.aux.children.forEach(o=>{if(o.userData.model)o.material.clippingPlanes=cp;});save();});
+  const cut=el('input');cut.type='range';cut.min=.05;cut.max=1;cut.step=.01;cut.id='f-model-cut';cut.value=M.cut;cut.addEventListener('input',()=>{M.cut=+cut.value;const cp=modelCutPlanes();surfaces.forEach(s=>{if(s.isModel)s.mesh.userData.mat0.clippingPlanes=cp;});G.aux.children.forEach(o=>{if(o.userData.model)o.material.clippingPlanes=cp;});applyLook();save();});
   g2.append(fld('Section cut (hide above)',cut,{wide:true,ro:'cutro'}));
   c.append(g2);
   c.append(chk(M,'twoSided','Faces receive light on both sides',{on:'surf'}),chk(M,'ground','Add a ground plane around the model',{on:'surf'}));
@@ -1454,19 +1454,46 @@ const CMAX=8,IMGS={};let CSLOT=[],CEXPN=0;
 const WHITE=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1,THREE.RGBAFormat);WHITE.needsUpdate=true;
 const CUNI={EXP:{value:1},T:{value:Array(CMAX).fill(WHITE)},PL:{value:[]},PR:{value:[]},PU:{value:[]},PF:{value:[]},PG:{value:[]},PA:{value:[]},PH:{value:[]}};
 for(let k=0;k<CMAX;k++){['PL','PR','PU','PF'].forEach(n=>CUNI[n].value.push(V(0,0,1)));CUNI.PH.value.push(new THREE.Matrix3());CUNI.PG.value.push(new THREE.Vector4(0,0,1,1));CUNI.PA.value.push(new THREE.Vector4(1,1,1,0));}
-function cMat(side){let f='';
-  for(let k=0;k<CMAX;k++){const w=(k<4?'vW0.':'vW1.')+'xyzw'[k%4];
+/* venue look: the room and imported-model surfaces share these, for face shading, a world-space pattern and see-through */
+const LUNI={AL:{value:1},PAT:{value:0},GS:{value:1},SH:{value:0}};
+function cMat(side,{venue=false,content=true}={}){let f='';
+  if(content)for(let k=0;k<CMAX;k++){const w=(k<4?'vW0.':'vW1.')+'xyzw'[k%4];
     f+=`  if(${w}>0.){vec3 d=vPos-PL[${k}];float z=dot(d,PF[${k}]);if(z>0.){vec3 hk=PH[${k}]*vec3(vec2(dot(d,PR[${k}]),dot(d,PU[${k}]))/z-PG[${k}].xy,1.);vec2 uv=hk.xy/max(hk.z,1e-6)/PG[${k}].zw*PA[${k}].xy*PA[${k}].z+.5;if(hk.z<=0.)uv=vec2(-1.);
     if(uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.)c+=texture2D(T[${k}],uv).rgb*${w}*EXP;}}\n`;}
-  const m=new THREE.ShaderMaterial({uniforms:CUNI,vertexColors:true,side,
+  const vf=venue?`vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos)));vec3 an=abs(n);float vf=mix(1.,.58+.42*abs(dot(n,vec3(.36,.82,.44))),SH);
+  if(PAT>.5){vec3 p=vPos/GS;
+    if(PAT<1.5){vec3 d=abs(fract(p+.5)-.5)/max(fwidth(p),vec3(1e-4));float l=9.;if(an.x<.9)l=min(l,d.x);if(an.y<.9)l=min(l,d.y);if(an.z<.9)l=min(l,d.z);vf*=mix(.6,1.,clamp(l-.6,0.,1.));}
+    else{vec3 q=floor(p-n*.01);vf*=mod(q.x+q.y+q.z,2.)<.5?.82:1.;}}
+  c*=vf;
+`:'';
+  const m=new THREE.ShaderMaterial({uniforms:venue?{...CUNI,...LUNI}:CUNI,vertexColors:true,side,clipping:venue,extensions:{derivatives:venue},
     vertexShader:`attribute vec4 cw0;attribute vec4 cw1;varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
-void main(){vW0=cw0;vW1=cw1;vCol=color;vec4 wp=modelMatrix*vec4(position,1.);vPos=wp.xyz;gl_Position=projectionMatrix*viewMatrix*wp;}`,
+#include <clipping_planes_pars_vertex>
+void main(){vW0=cw0;vW1=cw1;vCol=color;vec4 wp=modelMatrix*vec4(position,1.);vPos=wp.xyz;vec4 mvPosition=viewMatrix*wp;gl_Position=projectionMatrix*mvPosition;
+#include <clipping_planes_vertex>
+}`,
     fragmentShader:`uniform float EXP;uniform sampler2D T[${CMAX}];uniform vec3 PL[${CMAX}];uniform vec3 PR[${CMAX}];uniform vec3 PU[${CMAX}];uniform vec3 PF[${CMAX}];uniform vec4 PG[${CMAX}];uniform vec4 PA[${CMAX}];uniform mat3 PH[${CMAX}];
+uniform float AL;uniform float PAT;uniform float GS;uniform float SH;
 varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
-void main(){vec3 c=vCol;
-${f}  gl_FragColor=vec4(min(c,vec3(1.)),1.);}`});
+#include <clipping_planes_pars_fragment>
+void main(){
+#include <clipping_planes_fragment>
+vec3 c=vCol;
+${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue?'AL':'1.'});}`});
   m.userData.shared=true;return m;}
 const CMAT={front:cMat(THREE.FrontSide),double:cMat(THREE.DoubleSide)};
+const VMAT={front:cMat(THREE.FrontSide,{venue:true,content:false}),double:cMat(THREE.DoubleSide,{venue:true,content:false}),
+  cfront:cMat(THREE.FrontSide,{venue:true}),cdouble:cMat(THREE.DoubleSide,{venue:true})};
+const LOOK_COLS=[['theme','Theme grey'],['#CBB89D','Warm sand'],['#9FB4CC','Cool blue'],['#A9BBA2','Sage'],['#E9E6DF','Off-white'],['#5B6068','Charcoal']];
+const LOOK_PRESETS=[['Plain',{col:'theme',shade:false,style:'solid',pat:'none',edges:true}],['Clay',{col:'#CBB89D',shade:true,style:'solid',pat:'none',edges:true}],
+  ['Blueprint',{col:'#9FB4CC',shade:true,style:'solid',pat:'grid',edges:true}],['See-through',{col:'theme',shade:true,style:'ghost',pat:'none',edges:true}],['Lines only',{col:'theme',shade:false,style:'lines',pat:'none',edges:true}]];
+function lookDefaults(){return {col:'theme',shade:false,style:'solid',op:.45,pat:'none',gs:S&&S.units==='m'?1:+(3/FT).toFixed(4),edges:true};}
+function isVenueSurf(sf){return sf.kind==='room'||sf.kind==='stage'||!!sf.isModel;}
+/* apply the look to the shared venue materials and the venue edge lines */
+function applyLook(){const L=S.look,see=L.style!=='solid';
+  LUNI.AL.value=L.style==='lines'?.05:L.style==='ghost'?clamp(+L.op||.45,.05,.95):1;LUNI.SH.value=L.shade?1:0;LUNI.PAT.value=L.pat==='grid'?1:L.pat==='check'?2:0;LUNI.GS.value=Math.max(.05,+L.gs||1);
+  const cp=modelCutPlanes();Object.values(VMAT).forEach(m=>{m.transparent=see;m.depthWrite=!see;m.clippingPlanes=cp;});
+  G.aux.children.forEach(o=>{if(!o.userData.vedge)return;o.material.visible=!!L.edges||L.style==='lines';o.material.opacity=L.style==='solid'?.55:1;o.material.transparent=true;if(L.style==='lines')o.material.color.copy(TC['--ink']);else o.material.color.copy(TC['--edge']);});}
 /* per-slot projector frustum; the picture is fitted inside the content area without stretching, and turned for ceiling hangs */
 function contentUniforms(){CSLOT.forEach((k,j)=>{const q=PJ[k],im=q.p.img,ci=im&&IMGS[im.key];
   CUNI.PL.value[j].copy(q.L);CUNI.PR.value[j].copy(q.r);CUNI.PU.value[j].copy(q.u);CUNI.PF.value[j].copy(q.f);CUNI.PG.value[j].set(q.cx,q.cy,q.Wc,q.Hc);if(q.H)CUNI.PH.value[j].set(...q.H);else CUNI.PH.value[j].identity();
@@ -1489,12 +1516,12 @@ function dropImg(im){const uses=ps=>(ps||[]).some(p=>p.img&&p.img.key===im.key);
 async function loadContent(){for(const p of S.projectors){const im=p.img;if(!im||im.key in IMGS)continue;IMGS[im.key]=null;
   try{const v=await idbGet('img:'+im.key);if(!v){IMGS[im.key]=false;}else{IMGS[im.key]=imgEntry(fitCanvas(await createImageBitmap(v.blob),2048));}}catch(e){IMGS[im.key]=false;}
   dirty.compute=true;if(tab==='proj')render();}}
-let PCOL=[];
+let PCOL=[];const LCOL=new THREE.Color();
 const OVC=[null,[.36,.52,.72],[.95,.62,.2],[.88,.28,.25],[.75,.3,.8]];
 function paint(){
   PCOL=S.projectors.map(p=>new THREE.Color(p.color));
   for(const sf of surfaces){
-    const base=sf.kind==='screen'?TC['--screen-base']:(sf.kind==='riser'||sf.kind==='stage')?TC['--riser-base']:TC['--wall-base'];const br=base.r,bg=base.g,bb=base.b;const col=sf.col;const g=sf.gain/PI;
+    const base=sf.kind==='screen'?TC['--screen-base']:(sf.kind==='riser'||sf.kind==='stage')?TC['--riser-base']:S.look.col!=='theme'?LCOL.set(S.look.col):TC['--wall-base'];const br=base.r,bg=base.g,bb=base.b;const col=sf.col;const g=sf.gain/PI;
     for(let i=0;i<sf.N;i++){let r=br,gg=bg,b=bb;const c=sf.cnt[i];
       if(S.view==='lum'){if(c>0){const val=S.lumUnit==='lux'?sf.E[i]:sf.E[i]*g;const t=tFor(val);const cc=ramp(t);r=cc[0];gg=cc[1];b=cc[2];}}
       else if(S.view==='real'){const Lv=sf.E[i]*g+S.ambient*g;const k=1-Math.exp(-Lv/120);r=br*.35+(1-br*.35)*k;gg=bg*.35+(1-bg*.35)*k;b=bb*.35+(.97-bb*.35)*k;}
@@ -1505,10 +1532,10 @@ function paint(){
       if(sf.sh[i]&&S.view!=='real'&&S.view!=='content'){r=r*.55+.0;gg=gg*.55;b=b*.55;if(c===0){r=br*.5;gg=bg*.5;b=bb*.5;}}
       col[i*3]=r;col[i*3+1]=gg;col[i*3+2]=b;}
     sf.mesh.geometry.attributes.color.needsUpdate=true;
-    const mesh=sf.mesh;if(!mesh.userData.mat0)mesh.userData.mat0=mesh.material;
-    mesh.material=S.view==='content'&&sf.W0?(mesh.userData.mat0.side===THREE.DoubleSide?CMAT.double:CMAT.front):mesh.userData.mat0;
+    const mesh=sf.mesh;if(!mesh.userData.mat0)mesh.userData.mat0=mesh.material;const two=mesh.userData.mat0.side===THREE.DoubleSide,cv=S.view==='content'&&sf.W0;
+    mesh.material=isVenueSurf(sf)?VMAT[(cv?'c':'')+(two?'double':'front')]:cv?(two?CMAT.double:CMAT.front):mesh.userData.mat0;
   }
-  drawLegend();
+  applyLook();drawLegend();
 }
 
 /* ---------- beams ---------- */
@@ -1584,6 +1611,7 @@ function drawLegend(){
 let tab='proj';
 const panel=$('#panel');
 function changed(kind){
+  if(kind==='look'){dirty.color=true;save();return;}
   if(kind==='model'){rebuildModel();kind='surf';}
   if(kind==='surf'){dirty.surf=true;}
   if(kind==='obj'||kind==='surf'){dirty.objs=true;}
@@ -1613,6 +1641,25 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setT
 function render(){panel.innerHTML='';({venue:renderVenue,proj:renderProj,scr:renderScr,ppl:renderPpl,rep:renderReport,cat:renderCatalog})[tab]();updateReadouts();}
 
 /* ---------- Venue ---------- */
+/* how the walls, floors and imported model are drawn, so beams, screens and equipment stand out; display only */
+function renderLook(){const L=S.look;
+  const s=sec(S.mode==='model'?'Model display':'Venue display');
+  const ps=el('div','seg');LOOK_PRESETS.forEach(([n,v])=>{const b=btn(n,()=>{Object.assign(L,v);changed('look');render();},'');b.setAttribute('aria-pressed',Object.keys(v).every(k=>L[k]===v[k])?'true':'false');ps.append(b);});s.append(ps);
+  const g=el('div','grid2');
+  const cs=el('select');cs.id='f-look-col';[...LOOK_COLS,['custom','Custom…']].forEach(([v,l])=>{const o=el('option');o.value=v;o.textContent=l;cs.append(o);});const known=LOOK_COLS.some(c=>c[0]===L.col);cs.value=known?L.col:'custom';
+  const cc=el('input');cc.type='color';cc.id='f-look-custom';cc.value=L.col==='theme'?'#c3cad3':L.col;cc.style.height='28px';cc.hidden=known;
+  cs.addEventListener('change',()=>{if(cs.value==='custom'){cc.hidden=false;L.col=cc.value;}else{cc.hidden=true;L.col=cs.value;}changed('look');});
+  cc.addEventListener('input',()=>{L.col=cc.value;changed('look');});
+  const cw=el('div','row');cw.append(cs,cc);
+  g.append(fld('Colour',cw),fld('Style',sel(L,'style',[['solid','Solid'],['ghost','See-through'],['lines','Lines only']],{id:'f-look-style',on:'look',after:()=>render()})));
+  g.append(fld('Pattern',sel(L,'pat',[['none','None'],['grid','Grid lines'],['check','Checker']],{id:'f-look-pat',on:'look',after:()=>render()})));
+  if(L.pat!=='none'){const sz=S.units==='ft'?[1,2,3,5,10].map(f=>[String(+(f/FT).toFixed(4)),f+' ft']):[.25,.5,1,2,5].map(m=>[String(m),m+' m']);
+    if(!sz.some(o=>+o[0]===+L.gs))sz.push([String(L.gs),fmtLen(+L.gs,2)]);const gs=sel(L,'gs',sz,{id:'f-look-gs',on:'look'});gs.value=sz.find(o=>+o[0]===+L.gs)[0];g.append(fld('Pattern size',gs));}
+  if(L.style==='ghost'){const op=el('input');op.type='range';op.min=.05;op.max=.9;op.step=.05;op.id='f-look-op';op.value=L.op;op.addEventListener('input',()=>{L.op=+op.value;changed('look');});g.append(fld('Opacity',op,{wide:true}));}
+  s.append(g);
+  const r=el('div','row');r.append(chk(L,'shade','Shade faces by direction',{on:'look'}));if(S.mode==='model'||S.mode==='indoor')r.append(chk(L,'edges','Edge lines',{on:'look'}));s.append(r);
+  s.append(el('p','note','Changes how the '+(S.mode==='model'?'imported model':'walls, floors and stage')+' are drawn so beams, screens and equipment stand out. It doesn’t change any light readings: surfaces still receive and block light as before, and gain still sets how much they reflect. The pattern is fixed to the venue, so the grid also helps judge distances.'));
+  panel.append(s);}
 function renderVenue(){
   const s1=sec('Venue type');const seg=el('div','seg');[['indoor','Indoor gallery'],['theatre','Theatre'],['outdoor','Outdoor site'],['model','Imported model']].forEach(([v,l])=>{const b=btn(l,()=>{S.mode=v;changed('surf');render();},'');b.setAttribute('aria-pressed',S.mode===v?'true':'false');seg.append(b);});s1.append(seg);panel.append(s1);
   if(S.mode==='model'){renderModel();}
@@ -1631,6 +1678,7 @@ function renderVenue(){
     s.append(g);s.append(el('p','note','Rise over run sets the slope of the field (1 over 12 ≈ 8.3% grade). Direction 0° means the ground climbs toward the back of the site (+Z), like a hillside audience facing a screen at the front. Projectors, screens and people all sit on the slope at their positions; their heights are measured from the ground under them.'));
     panel.append(s);
   }
+  renderLook();
   const s3=sec('Light & planning');const g3=el('div','grid2');
   const ambOpts=AMBIENT.map(a=>[String(a[0]),a[1]]);const amb=el('select');amb.id='f-amb-preset';const o0=el('option');o0.value='';o0.textContent='Preset…';amb.append(o0);ambOpts.forEach(o=>{const op=el('option');op.value=o[0];op.textContent=o[1];amb.append(op);});
   amb.addEventListener('change',()=>{if(amb.value){S.ambient=+amb.value;changed();render();}});
@@ -2120,7 +2168,7 @@ function copyReport(){
 
 /* ---------- Options: named snapshots of the plan (layout, kit, settings) compared side by side ---------- */
 /* display settings and the shared title stay with whatever is on screen, so loading an option doesn't flip units or view */
-const OPT_SHARED=['options','lib','sel','activeOpt','name','view','units','lumUnit','beams','dist','currency','proposal','wizard'];
+const OPT_SHARED=['look','options','lib','sel','activeOpt','name','view','units','lumUnit','beams','dist','currency','proposal','wizard'];
 const money=v=>v==null?'—':`${S.currency||'$'}${Math.round(v).toLocaleString()}`;
 function costIn(o){const i=el('input');i.type='number';i.min=0;i.step=50;i.id='f-'+o.id+'-cost';i.placeholder='—';i.value=o.cost!=null?o.cost:'';
   i.addEventListener('input',()=>{const v=parseFloat(i.value);o.cost=isFinite(v)&&v>=0?v:null;changed();});return i;}
@@ -3230,13 +3278,13 @@ $('#viewMode').addEventListener('change',e=>setView(e.target.value));
 document.querySelectorAll('#dispSeg button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 $('#lumUnit').addEventListener('change',e=>{S.lumUnit=e.target.value;dirty.color=true;save();render();});
 function syncHeader(){$('#dimBtn').setAttribute('aria-pressed',S.dist!=='off'?'true':'false');$('#sceneName').value=S.name;document.querySelectorAll('#unitsSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.units?'true':'false'));$('#viewMode').value=S.view;document.querySelectorAll('#dispSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view?'true':'false'));$('#lumUnit').value=S.lumUnit;$('#beamBtn').setAttribute('aria-pressed',S.beams?'true':'false');}
-function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
+function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
   syncHeader();dirty.surf=dirty.objs=dirty.compute=true;setCam('orbit');save();render();}
 
 function restoreModel(){if(S.mode!=='model'||!S.model.name)return;if(MODELFILE&&MODELFILE.name===S.model.name&&RAWMODEL){rebuildModel();return;}
   idbGet().then(v=>{if(v&&v.name===S.model.name){loadModelData(v.name,v.ext,v.data,false);}else{MODELMSG=`Import ${S.model.name} again to see the model on this device.`;render();}}).catch(()=>{MODELMSG='This browser blocked storage. Import the model file again.';render();});}
 /* ============================== BOOT ============================== */
-loadLib();S=load();const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
+loadLib();S=load();const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
 S.units='ft';/* the app always opens in feet; the m / ft switch still changes it for the session */
 try{const t=localStorage.getItem('throwline:tab');if(t)tab=t;}catch(e){}
 resize();syncHeader();buildSurfaces();buildObjects();compute();loadContent();setCam('orbit');setTab(tab);dirty.surf=dirty.objs=false;dirty.compute=false;
