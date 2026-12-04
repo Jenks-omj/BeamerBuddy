@@ -227,6 +227,12 @@ export function follow(input, opts = {}) {
   }
   return { kind: 'none', reason: r.reason };
 }
+/* inside the venue's floor plan, between its floor and ceiling */
+function inVenue(input, L) {
+  const B = input.bounds;
+  if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return false;
+  return L.y >= input.floorAt(L.x, L.z) - EPS && L.y <= input.ceilAt(L.x, L.z) + EPS;
+}
 /* is an in-place result comfortable: 10% of the zoom range and of the shift range left spare */
 function roomy(input, r) {
   const [a, b] = input.range,
@@ -243,8 +249,7 @@ function nearestSpot(input, opts, headroom) {
     B = input.bounds;
   const diag = Math.hypot(B.x1 - B.x0, B.z1 - B.z0) + 1;
   const tryAt = (L) => {
-    if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return null;
-    if (L.y < input.floorAt(L.x, L.z) - EPS || L.y > input.ceilAt(L.x, L.z) + EPS) return null;
+    if (!inVenue(input, L)) return null;
     const r = inPlace(input, L, { ignoreMaxOff: false });
     return r.kind && (!headroom || roomy(input, r)) ? r : null;
   };
@@ -298,7 +303,13 @@ export function placeFor(input) {
     .clone()
     .addScaledVector(nh, D)
     .addScaledVector(Bs.u, -cy * D);
-  return { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false };
+  const ideal = { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
+  if (inVenue(input, L)) return ideal;
+  /* past a wall, floor or ceiling: the nearest spot inside that fills it, starting from the ideal pose */
+  const from = { ...input, L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV };
+  const o = { allowMove: true, ignoreMaxOff: false };
+  const m = nearestSpot(from, o, true) || nearestSpot(from, o, false);
+  return m ? { ...m, faceUp: false, inside: false } : { ...ideal, inside: false };
 }
 /* why a locked projector no longer fills its screen, in words for the warning */
 export function reasonText(reason, maxOff) {

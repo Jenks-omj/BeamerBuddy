@@ -7,7 +7,7 @@ import { follow, placeFor, reasonText } from '../core/follow.js';
 import { v3 } from '../core/vec3.js';
 import { prep } from '../scene/compute.js';
 import { baseAt, chordHOf, chordOf, lensPos, screenMatrix, screenWorld, siteDims, thG } from '../scene/geometry.js';
-import { fmtLen, lensOf, modelOf } from '../state/bound.js';
+import { fmtLen, lensOf, modelOf, toD } from '../state/bound.js';
 import { save } from '../state/storage.js';
 import { S } from '../state/live.js';
 import { toast } from './dom.js';
@@ -109,6 +109,14 @@ const STEP = {
   shift: 'zoom and lens shift adjusted',
   aim: 'zoom, lens shift and aim adjusted',
 };
+/* a follow changed the projector: show the new values in its open fields, leaving the one being typed in alone */
+function refreshInputs(p) {
+  for (const k of ['x', 'z', 'h', 'yaw', 'pitch', 'shiftH', 'shiftV']) {
+    const i = document.getElementById(`f-${p.id}-${k}`);
+    if (!i || i === document.activeElement) continue;
+    i.value = k === 'x' || k === 'z' || k === 'h' ? +toD(p[k]).toFixed(3) : p[k];
+  }
+}
 /* write a follow result back into the projector and say what changed */
 function apply(p, s, r) {
   if (r.kind === 'none') {
@@ -160,12 +168,18 @@ export function placeAndLock(p, screenId) {
   const twin = S.projectors.find((o) => o !== p && o.lock && o.lock.screen === s.id && lensPos(o).distanceTo(L) < 0.3);
   if (twin) toast(`${twin.name} is already locked to ${s.name} at this spot; they would share it.`);
   STATE.set(p.id, { ok: true });
+  const inVenue = P.inside !== false || P.moved != null;
   NOTE.set(
     p.id,
     P.faceUp
       ? `Aimed at ${s.name}, which faces up or down, and locked.`
-      : `Placed square to ${s.name} at the middle of its zoom range, and locked.`,
+      : P.inside !== false
+        ? `Placed square to ${s.name} at the middle of its zoom range, and locked.`
+        : inVenue
+          ? `The ideal spot for ${s.name} is outside the venue, so it's at the nearest spot inside that fills it, and locked.`
+          : `No spot inside the venue fills ${s.name}. It's at the ideal spot, outside the venue, and locked.`,
   );
+  if (!inVenue) toast(`No spot inside the venue lets ${p.name} fill ${s.name}. Try another lens or a smaller screen.`);
   SIG.set(p.id, sigOf(p, s));
   changed('obj');
   render();
@@ -218,7 +232,10 @@ export function runFollows() {
       old = SIG.get(p.id);
     SIG.set(p.id, sg);
     if (old === undefined || old === sg) continue;
-    if (apply(p, s, follow(lockInput(p, s)))) any = true;
+    if (apply(p, s, follow(lockInput(p, s)))) {
+      any = true;
+      refreshInputs(p);
+    }
   }
   if (any) {
     dirty.objs = dirty.compute = true;

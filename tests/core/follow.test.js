@@ -202,3 +202,11 @@ test('reasonText says why a locked projector no longer fills its screen', async 
   assert.equal(reasonText('behind', 15), 'the screen is behind it');
   assert.equal(reasonText('nope', 15), 'unknown reason');
 });
+
+test('placeFor stays inside the venue: nearest working spot when the ideal one is past a wall', () => {
+  const I = inp({ bounds: { x0: 0, x1: 10, z0: -1, z1: 6 } }); // ideal is 6.4 m out; the back wall is at 6 m
+  const P = placeFor(I);
+  assert.ok(P.L.z <= 6 + 1e-9);
+  assert.equal(P.inside, false);
+  assert.ok(allCovered(I, P));
+});

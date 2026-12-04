@@ -7,6 +7,7 @@ import { S } from '../../state/live.js';
 import { $, el, esc } from '../dom.js';
 import { btn, changed, chk, fld, num, panel, render, sec, sel, select } from '../panel.js';
 import { costIn } from './options.js';
+import { lockHere, placeAndLock, unlock } from '../lock.js';
 /* ---------- Screens ---------- */
 export const ASPECTS = [
   ['16:9', '16:9'],
@@ -273,7 +274,51 @@ export function renderScr() {
   const w = el('ul', 'msgs');
   w.dataset.ro = 'swarn';
   pos.append(w);
-  panel.append(e, pos);
+  panel.append(e, pos, lockSec(x));
+}
+/* projectors locked to this screen, and locking another one to it */
+function lockSec(x) {
+  const lk = sec('Locked projectors');
+  const mine = S.projectors.filter((p) => p.lock && p.lock.screen === x.id);
+  if (!mine.length) lk.append(el('p', 'note', 'No projector is locked to this screen yet.'));
+  mine.forEach((p) => {
+    const r = el('div', 'row', `<span>${esc(p.name)}</span>`);
+    const b = btn('Unlock', () => {
+      unlock(p);
+      changed('obj');
+      render();
+    });
+    b.setAttribute('aria-label', `Unlock ${p.name}`);
+    r.append(b);
+    lk.append(r);
+  });
+  const others = S.projectors.filter((p) => !(p.lock && p.lock.screen === x.id));
+  if (others.length) {
+    const ps = el('select');
+    ps.id = `f-${x.id}-lockproj`;
+    others.forEach((p) => {
+      const o = el('option');
+      o.value = p.id;
+      o.textContent = p.name;
+      ps.append(o);
+    });
+    const pick = () => S.projectors.find((p) => p.id === ps.value);
+    const r = el('div', 'row');
+    r.append(
+      btn('Place and lock', () => placeAndLock(pick(), x.id)),
+      btn('Lock here', () => lockHere(pick(), x.id)),
+    );
+    lk.append(
+      fld('Lock a projector to this screen', ps, { wide: true }),
+      r,
+      el(
+        'p',
+        'note',
+        'A locked projector follows this screen when you move, resize or turn it: zoom first, then lens shift, then tilt and pan, and it moves only when nothing else fills the screen. Planning estimate: confirm the lens with the manufacturer’s calculator.',
+      ),
+    );
+  }
+  return lk;
 }
 export function addScreen(type) {
   const { W } = siteDims();

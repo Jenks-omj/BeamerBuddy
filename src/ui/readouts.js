@@ -13,6 +13,7 @@ import { projCenter } from './mounting.js';
 import { crowdOf, shadowGroups, shadowText } from './panels/crowds.js';
 import { lensSuggest, targetScreen } from './panels/projectors.js';
 import { buildReportTables, projWarnings } from './panels/report.js';
+import { lockNote } from './lock.js';
 /* ---------- live readouts ---------- */
 export function setRO(k, html) {
   document.querySelectorAll(`[data-ro="${k}"]`).forEach((e) => (e.innerHTML = html));
@@ -170,6 +171,7 @@ export function updateReadouts() {
       );
     }
     setRO('pshift', shiftMeter(p));
+    setRO('plock', esc(lockNote(p)));
     setRO('pverdict', projVerdict(p));
     const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(' ' + p.name + ' ')));
     setRO('pwarn', ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(''));
