@@ -20,8 +20,7 @@ function inp(o = {}) {
     for (const w of [0, 0.5, 1]) {
       if (o.faceUp) pts.push(v(cx + (u - 0.5) * W, 0, cz - (w - 0.5) * H));
       else {
-        const bow =
-          o.curved && (u === 0.5) !== (w === 0.5) ? -0.3 : o.concave && u === 0.5 ? -o.concave : 0;
+        const bow = o.curved && (u === 0.5) !== (w === 0.5) ? -0.3 : o.concave && u === 0.5 ? -o.concave : 0;
         pts.push(v(cx + (u - 0.5) * W, cy + (w - 0.5) * H, cz + bow));
       }
     }
