@@ -3,6 +3,8 @@ import { D2R, clamp } from '../core/units.js';
 import { PJ, personLabel } from '../scene/compute.js';
 import { V, baseAt, groundY, personBase, screenWorld, siteDims, slope } from '../scene/geometry.js';
 import { MODELGEO } from '../scene/model.js';
+import { sweep } from '../core/collide.js';
+import { PROJ_CLR, dragPoints, startsInside, venueHit } from '../scene/collide.js';
 import { personH } from '../scene/objects.js';
 import { OCAM, PCAM, controls, fitCam, renderer, viewAspect } from '../scene/three.js';
 import { save } from '../state/storage.js';
@@ -45,7 +47,8 @@ export function initCamera() {
     const plane = S.mode === 'outdoor' ? groundPlane() : new THREE.Plane(V(0, 1, 0), -by);
     const gp = V();
     if (!ray.ray.intersectPlane(plane, gp)) return;
-    drag = { plane, pk, obj, ox: obj.x - gp.x, oz: obj.z - gp.z, moved: false, id: e.pointerId };
+    const walls = (pk.kind === 'proj' || pk.kind === 'scr') && !obj.pastWalls && !startsInside(obj, pk.kind);
+    drag = { plane, pk, obj, ox: obj.x - gp.x, oz: obj.z - gp.z, moved: false, id: e.pointerId, walls };
     controls.enabled = false;
     renderer.domElement.setPointerCapture(e.pointerId);
     if (!S.sel || S.sel.id !== obj.id) select(pk.kind, obj.id);
@@ -62,9 +65,18 @@ export function initCamera() {
     if (!ray.ray.intersectPlane(drag.plane, gp)) return;
     const { W, L } = siteDims();
     const pad = S.mode === 'outdoor' ? 50 : S.mode === 'model' ? 20 : 0;
-    drag.obj.x = +clamp(gp.x + drag.ox, -pad, W + pad).toFixed(3);
-    drag.obj.z = +clamp(gp.z + drag.oz, -pad, L + pad).toFixed(3);
+    moveTo(clamp(gp.x + drag.ox, -pad, W + pad), clamp(gp.z + drag.oz, -pad, L + pad));
+    const bx = drag.obj.x,
+      bz = drag.obj.z;
     snapToGuides(drag.pk.kind, drag.obj, e.altKey);
+    /* a guide snap can't jump a wall either */
+    if (drag.walls && (drag.obj.x !== bx || drag.obj.z !== bz)) {
+      const sx = drag.obj.x,
+        sz = drag.obj.z;
+      drag.obj.x = bx;
+      drag.obj.z = bz;
+      moveTo(sx, sz);
+    }
     drag.moved = true;
     setDraft(true);
     if (drag.pk.kind === 'scr' || drag.pk.kind === 'rsr') {
@@ -207,6 +219,20 @@ export function groundPlane() {
   return new THREE.Plane().setFromNormalAndCoplanarPoint(n, V(W / 2, 0, L / 2));
 }
 export let drag = null;
+/* move the dragged object toward (x, z); a projector or screen stops at walls and slides along them */
+function moveTo(x, z) {
+  const o = drag.obj,
+    k = drag.pk.kind;
+  const hit = drag.walls && venueHit(k === 'proj' ? PROJ_CLR : S.mode === 'model' ? 0.01 : 0);
+  if (hit) {
+    const { y, pts } = dragPoints(o, k);
+    const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);
+    x = r.x;
+    z = r.z;
+  }
+  o.x = +x.toFixed(3);
+  o.z = +z.toFixed(3);
+}
 export const endDrag = () => {
   guideUp();
   if (!drag) return;

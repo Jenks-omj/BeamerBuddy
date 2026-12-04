@@ -48,3 +48,8 @@ test('inside a solid: most probes hit back faces', () => {
   assert.equal(insideFromProbes([F, F, B, N]), false);
   assert.equal(insideFromProbes([B, B, N, N]), false);
 });
+
+test('boxHit: a start within 1 mm past a flush face still collides', () => {
+  const h = boxHit(BOX, 0);
+  assert.equal(h(P(-0.0004, 5), P(-2, 5)), 0);
+});

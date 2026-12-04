@@ -6,19 +6,20 @@ const add = (p, o) => ({ x: p.x + o.x, y: p.y + o.y, z: p.z + o.z });
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
 const ZERO = [{ x: 0, y: 0, z: 0 }];
 
-/* a room box kept clr away from every face. A start already outside (an old plan in a wall) is let move freely */
+/* a room box kept clr away from every face. A start already outside (an old plan in a wall) is let move freely; one
+   within 1 mm of a face (rounding) still counts as inside */
 export function boxHit(box, clr) {
   const lo = { x: box.x0 + clr, y: box.y0 + clr, z: box.z0 + clr },
     hi = { x: box.x1 - clr, y: box.y1 - clr, z: box.z1 - clr };
   return (a, b) => {
-    for (const k of ['x', 'y', 'z']) if (a[k] < lo[k] || a[k] > hi[k]) return null;
+    for (const k of ['x', 'y', 'z']) if (a[k] < lo[k] - 1e-3 || a[k] > hi[k] + 1e-3) return null;
     let t = null;
     for (const k of ['x', 'y', 'z']) {
       const d = b[k] - a[k];
       let s = null;
       if (b[k] > hi[k]) s = (hi[k] - a[k]) / d;
       else if (b[k] < lo[k]) s = (lo[k] - a[k]) / d;
-      if (s != null && (t == null || s < t)) t = s;
+      if (s != null && (t == null || s < t)) t = Math.max(0, s);
     }
     return t;
   };

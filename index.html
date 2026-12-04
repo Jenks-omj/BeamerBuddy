@@ -8615,6 +8615,7 @@ textarea.notes {
         img: null,
         cost: null,
         ks: false,
+        pastWalls: false,
         color: COLORS[(S ? S.projectors.length : 0) % COLORS.length]
       },
       over
@@ -8638,7 +8639,8 @@ textarea.notes {
         convex: false,
         bend: "h",
         gain: 1,
-        cost: null
+        cost: null,
+        pastWalls: false
       },
       over
     );
@@ -9421,6 +9423,122 @@ textarea.notes {
       );
     }
     buildOccluders();
+  }
+
+  // src/core/collide.js
+  var add = (p, o) => ({ x: p.x + o.x, y: p.y + o.y, z: p.z + o.z });
+  var lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+  var ZERO = [{ x: 0, y: 0, z: 0 }];
+  function boxHit(box, clr) {
+    const lo = { x: box.x0 + clr, y: box.y0 + clr, z: box.z0 + clr }, hi = { x: box.x1 - clr, y: box.y1 - clr, z: box.z1 - clr };
+    return (a, b) => {
+      for (const k of ["x", "y", "z"]) if (a[k] < lo[k] - 1e-3 || a[k] > hi[k] + 1e-3) return null;
+      let t = null;
+      for (const k of ["x", "y", "z"]) {
+        const d = b[k] - a[k];
+        let s = null;
+        if (b[k] > hi[k]) s = (hi[k] - a[k]) / d;
+        else if (b[k] < lo[k]) s = (lo[k] - a[k]) / d;
+        if (s != null && (t == null || s < t)) t = Math.max(0, s);
+      }
+      return t;
+    };
+  }
+  function hitAll(a, b, firstHit, pts) {
+    let t = null;
+    for (const o of pts) {
+      const s = firstHit(add(a, o), add(b, o));
+      if (s != null && (t == null || s < t)) t = s;
+    }
+    return t;
+  }
+  function upTo(a, b, firstHit, pts) {
+    const t = hitAll(a, b, firstHit, pts);
+    return t == null ? { p: b, blocked: false } : { p: lerp(a, b, Math.max(0, t - 1e-3)), blocked: true };
+  }
+  function sweep(from, to, firstHit, pts = ZERO) {
+    const r = upTo(from, to, firstHit, pts);
+    if (!r.blocked) return { x: to.x, z: to.z, blocked: false };
+    const s = r.p;
+    const ax = upTo(s, { x: to.x, y: s.y, z: s.z }, firstHit, pts).p, az = upTo(s, { x: s.x, y: s.y, z: to.z }, firstHit, pts).p;
+    const best = Math.abs(ax.x - s.x) >= Math.abs(az.z - s.z) ? ax : az;
+    return { x: best.x, z: best.z, blocked: true };
+  }
+  function insideFromProbes(probes2) {
+    const hits = probes2.filter((p) => p.hit);
+    return hits.length >= 3 && hits.filter((p) => p.back).length >= 3;
+  }
+
+  // src/scene/collide.js
+  var PROJ_CLR = 0.3;
+  var HUGE = 1e9;
+  var HORIZ = [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
+  var HINT = ` If that's intended (a booth or window), turn on "Can sit past walls".`;
+  var UV = [0, 0.5, 1];
+  var hasMesh = () => S.mode === "model" && !!(BVH && MODELGEO);
+  function planBox() {
+    const { W, L } = siteDims();
+    return { x0: 0, x1: W, y0: -HUGE, y1: HUGE, z0: 0, z1: L };
+  }
+  function ceilH() {
+    if (S.mode === "theatre") return thG().H;
+    if (S.mode === "indoor") return S.room.H;
+    return Infinity;
+  }
+  function venueHit(clr) {
+    if (S.mode === "outdoor") return null;
+    const box = boxHit(planBox(), clr);
+    if (!hasMesh()) return box;
+    return (a, b) => {
+      const t0 = box(a, b);
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
+      if (len < 1e-9) return t0;
+      const ahead = clr / len;
+      const h = bvhTrace(a.x, a.y, a.z, dx, dy, dz, 1e-6, 1 + ahead, false);
+      const t1 = h ? Math.max(0, h.t - ahead) : null;
+      return t0 == null ? t1 : t1 == null ? t0 : Math.min(t0, t1);
+    };
+  }
+  function probes(o) {
+    return HORIZ.map((d) => {
+      const h = bvhRay(o, d, 50);
+      return h ? { hit: true, back: h.n.dot(d) > 0, t: h.distance } : { hit: false, back: false, t: Infinity };
+    });
+  }
+  var insideMesh = (o) => hasMesh() && insideFromProbes(probes(o));
+  var outside = (P, tol = 5e-3) => {
+    const B = planBox();
+    return P.x < B.x0 - tol || P.x > B.x1 + tol || P.z < B.z0 - tol || P.z > B.z1 + tol;
+  };
+  function screenPts(s) {
+    const M = screenMatrix(s), out = [];
+    for (const u of UV) for (const w of UV) out.push(screenWorld(s, u, w, M).p);
+    return out;
+  }
+  function dragPoints(obj, kind) {
+    if (kind === "proj") return { y: lensPos(obj).y, pts: [{ x: 0, y: 0, z: 0 }] };
+    const P = screenPts(obj), y = P[4].y;
+    return { y, pts: P.map((p) => ({ x: p.x - obj.x, y: p.y - y, z: p.z - obj.z })) };
+  }
+  function startsInside(obj, kind) {
+    if (!hasMesh()) return false;
+    return insideMesh(kind === "proj" ? lensPos(obj) : screenPts(obj)[4]);
+  }
+  function wallWarning(obj, kind) {
+    if (obj.pastWalls || S.mode === "outdoor") return null;
+    const n = obj.name;
+    if (kind === "proj") {
+      const L = lensPos(obj);
+      if (outside(L)) return `${n} is outside the room.` + HINT;
+      if (L.y < baseAt(L.x, L.z, obj.lvl) - 1e-3) return `${n}'s lens is below the floor.` + HINT;
+      if (L.y > ceilH() + 1e-3) return `${n}'s lens is above the ceiling.` + HINT;
+      if (insideMesh(L)) return `${n} is inside a wall or behind one.` + HINT;
+      return null;
+    }
+    const P = screenPts(obj);
+    if (P.some((p) => outside(p))) return `${n} is outside the room.` + HINT;
+    if (insideMesh(P[4])) return `${n} is inside a wall or behind one.` + HINT;
+    return null;
   }
 
   // src/core/suggest.js
@@ -11186,7 +11304,7 @@ textarea.notes {
       } catch (e) {
       }
     });
-    const add = (n) => {
+    const add2 = (n) => {
       const { W, L } = siteDims();
       const ref = S.sel && S.sel.kind === "ppl" && S.people.find((h2) => h2.id === S.sel.id);
       const z = ref ? ref.z : L * 0.5;
@@ -11205,8 +11323,8 @@ textarea.notes {
     };
     g.append(
       ty,
-      btn("+ Add one", () => add(1)),
-      btn("+ Add row of 8", () => add(8)),
+      btn("+ Add one", () => add2(1)),
+      btn("+ Add row of 8", () => add2(8)),
       btn(
         "Clear people",
         () => {
@@ -11739,7 +11857,7 @@ textarea.notes {
   var NOTE = /* @__PURE__ */ new Map();
   var STATE = /* @__PURE__ */ new Map();
   var TOASTED = /* @__PURE__ */ new Map();
-  var UV = [0, 0.5, 1];
+  var UV2 = [0, 0.5, 1];
   var toV = (p) => v3(p.x, p.y, p.z);
   var screenOf = (p) => p.lock ? S.screens.find((s) => s.id === p.lock.screen) : null;
   function ceilAt() {
@@ -11751,7 +11869,7 @@ textarea.notes {
     const q = prep().find((x) => x.p === p);
     const M = screenMatrix(s);
     const pts = [];
-    for (const u of UV) for (const w of UV) pts.push(toV(screenWorld(s, u, w, M).p));
+    for (const u of UV2) for (const w of UV2) pts.push(toV(screenWorld(s, u, w, M).p));
     const mid = screenWorld(s, 0.5, 0.5, M);
     const { W, L } = siteDims();
     return {
@@ -11781,8 +11899,8 @@ textarea.notes {
   function sigOf(p, s) {
     const M = screenMatrix(s), r = (x) => Math.round(x * 1e4);
     const g = [];
-    for (const u of UV)
-      for (const w of UV) {
+    for (const u of UV2)
+      for (const w of UV2) {
         const P = screenWorld(s, u, w, M).p;
         g.push(r(P.x), r(P.y), r(P.z));
       }
@@ -13720,6 +13838,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     );
     pos.append(g3);
     pos.append(chk(p, "on", "Projector on", { on: "obj" }));
+    pos.append(chk(p, "pastWalls", "Can sit past walls (booth or window)", { on: "obj" }));
     const fit = sec("Fit to target");
     const lockBox = el("div", "lockbox");
     fit.append(lockBox);
@@ -14606,7 +14725,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       const plane = S.mode === "outdoor" ? groundPlane() : new THREE.Plane(V(0, 1, 0), -by);
       const gp = V();
       if (!ray.ray.intersectPlane(plane, gp)) return;
-      drag = { plane, pk, obj, ox: obj.x - gp.x, oz: obj.z - gp.z, moved: false, id: e.pointerId };
+      const walls = (pk.kind === "proj" || pk.kind === "scr") && !obj.pastWalls && !startsInside(obj, pk.kind);
+      drag = { plane, pk, obj, ox: obj.x - gp.x, oz: obj.z - gp.z, moved: false, id: e.pointerId, walls };
       controls.enabled = false;
       renderer.domElement.setPointerCapture(e.pointerId);
       if (!S.sel || S.sel.id !== obj.id) select(pk.kind, obj.id);
@@ -14623,9 +14743,15 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       if (!ray.ray.intersectPlane(drag.plane, gp)) return;
       const { W, L } = siteDims();
       const pad = S.mode === "outdoor" ? 50 : S.mode === "model" ? 20 : 0;
-      drag.obj.x = +clamp(gp.x + drag.ox, -pad, W + pad).toFixed(3);
-      drag.obj.z = +clamp(gp.z + drag.oz, -pad, L + pad).toFixed(3);
+      moveTo(clamp(gp.x + drag.ox, -pad, W + pad), clamp(gp.z + drag.oz, -pad, L + pad));
+      const bx = drag.obj.x, bz = drag.obj.z;
       snapToGuides(drag.pk.kind, drag.obj, e.altKey);
+      if (drag.walls && (drag.obj.x !== bx || drag.obj.z !== bz)) {
+        const sx = drag.obj.x, sz = drag.obj.z;
+        drag.obj.x = bx;
+        drag.obj.z = bz;
+        moveTo(sx, sz);
+      }
       drag.moved = true;
       setDraft(true);
       if (drag.pk.kind === "scr" || drag.pk.kind === "rsr") {
@@ -14755,6 +14881,18 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return new THREE.Plane().setFromNormalAndCoplanarPoint(n, V(W / 2, 0, L / 2));
   }
   var drag = null;
+  function moveTo(x, z) {
+    const o = drag.obj, k = drag.pk.kind;
+    const hit = drag.walls && venueHit(k === "proj" ? PROJ_CLR : S.mode === "model" ? 0.01 : 0);
+    if (hit) {
+      const { y, pts } = dragPoints(o, k);
+      const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);
+      x = r.x;
+      z = r.z;
+    }
+    o.x = +x.toFixed(3);
+    o.z = +z.toFixed(3);
+  }
   var endDrag = () => {
     guideUp();
     if (!drag) return;
@@ -15904,6 +16042,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       return out;
     }
     if (!st.hit) out.push({ lvl: "bad", t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
+    const ww = wallWarning(p, "proj");
+    if (ww) out.push({ lvl: "warn", t: ww });
     const ls = p.lock && lockState(p), lsc = p.lock && screenOf(p);
     if (ls && !ls.ok && lsc)
       out.push({
@@ -15994,6 +16134,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const w = [];
     S.projectors.forEach((p) => w.push(...projWarnings(p)));
     S.screens.forEach((x) => {
+      const ww = wallWarning(x, "scr");
+      if (ww) w.push({ lvl: "warn", t: ww });
       const st = stats.scr[x.id];
       if (!st) return;
       shadowGroups(st).forEach((g) => w.push({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
@@ -16443,6 +16585,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       fld("Tilt °", num(x, "tilt", { kind: "n", step: 1, min: -90, max: 90, on: "surf" }))
     );
     pos.append(g2);
+    pos.append(chk(x, "pastWalls", "Can sit past walls (booth or window)", { on: "surf" }));
     pos.append(chk(x, "rear", "Rear-projection screen (lit from behind counts)", { on: "surf" }));
     const r = el("div", "row");
     const W = siteDims();
