@@ -11,7 +11,7 @@ export const fmtL = (nits, gain) => fmtLum(nits, luxFromNits(nits, gain));
 
 
 // ---- catalog, bound to My equipment
-import { LIB, setLIB } from './live.js';
+import { LIB } from './live.js';
 import * as lib from '../core/catalog/library.js';
 import { clampShift as clampShiftCore } from '../core/catalog/shift.js';
 
@@ -21,7 +21,3 @@ export const lensOf = (p) => lib.lensOf(p, LIB);
 export const lensRange = (p) => lib.lensRange(p, LIB);
 export const defaultLens = (m) => lib.defaultLens(m, LIB);
 export const clampShift = (p, axis) => clampShiftCore(p, axis, modelOf(p), lensOf(p));
-
-export function loadLib() { try { const j = localStorage.getItem('throwline:lib'); if (j) { setLIB(lib.parseLib(j)); } } catch (e) {} }
-export function saveLib() { try { localStorage.setItem('throwline:lib', JSON.stringify(LIB)); } catch (e) {} }
-export function mergeLib(o) { if (!o) return 0; const n = lib.mergeLib(LIB, o); saveLib(); return n; }

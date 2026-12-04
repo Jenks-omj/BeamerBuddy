@@ -3,7 +3,8 @@ const $=(s,r=document)=>r.querySelector(s);
 const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e;};
 import { FT, PI, D2R, NITS_PER_FL, clamp, pct } from './core/units.js';
 import { S, setS, LIB } from './state/live.js';
-import { toD, fromD, fmtLen, fmtLum, lumUnitLabel, fmtL, modelOf, lensesFor, lensOf, lensRange, defaultLens, clampShift, mergeLib, loadLib, saveLib } from './state/bound.js';
+import { toD, fromD, fmtLen, fmtLum, lumUnitLabel, fmtL, modelOf, lensesFor, lensOf, lensRange, defaultLens, clampShift } from './state/bound.js';
+import { save, load, loadLib, saveLib, mergeLib, idbPut, idbGet, idbDel, loadTab, saveTab, wizardSeen, markWizardSeen } from './state/storage.js';
 import { MODELS, MODEL, FAM, bodyKeys, orientOf, CUSTOM_LENS } from './core/catalog/projectors.js';
 import { shiftSpec, hRange, restShift, shiftUse } from './core/catalog/shift.js';
 import { lensRangeFor } from './core/catalog/library.js';
@@ -12,56 +13,16 @@ import { illuminate, screenStats, projectorAverage } from './core/light.js';
 import { buildCapsules } from './core/occlusion.js';
 import { reaches, throwNeeded, lumensNeeded, lensFit, pickWithAlternatives } from './core/suggest.js';
 import { contentWidthPx, kitName, planMetrics } from './core/stats.js';
+import { COLORS, PT, RISER_SIZES, RISER_H, AMBIENT, uid, newProjector, newScreen, newPerson, thDefaults, freshState, baseState, modelDefaults, lookDefaults, sameGuide, withDefaults } from './state/plan.js';
 import { KS_CORNERS, homog, rectInQuad, ksAngles, ksSpec, applyKeystone, picEdge, ksSpecText } from './core/keystone.js';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* ============================== CATALOG ============================== */
 
 /* ============================== STATE ============================== */
-const COLORS=['#E8873A','#3E8FD8','#3FB27F','#C55BC4','#D9C14A','#E05A5A','#5BC7C7','#9C7CE8'];
-/* People and performers. Body = vertical capsule; props = extra capsules [ax,ay,az, bx,by,bz, radius] in local metres
-   (x = performer's right, y = up, z = toward the audience they face). Props block light exactly like bodies do. */
-const PT={
-  standing:{g:'Audience',label:'Standing adult',h:1.75,r:.22},
-  child:{g:'Audience',label:'Standing child',h:1.15,r:.17},
-  chair:{g:'Audience',label:'Seated on chair',h:1.32,r:.27,seat:'chair'},
-  floor:{g:'Audience',label:'Seated on floor',h:.9,r:.32},
-  wheel:{g:'Audience',label:'Wheelchair user',h:1.35,r:.36,seat:'wheel'},
-  arms:{g:'Audience',label:'Standing, arms raised',h:2.2,r:.24},
-  drums:{g:'Musicians',label:'Drummer at kit',h:1.35,r:.27,seat:'stool',props:[
-    [0,.3,.48, 0,.3,.86, .28],[.5,0,.3, .5,.58,.3, .2],[-.24,.56,.4, -.24,.66,.4, .18],[0,.86,.6, .34,.9,.58, .15],
-    [-.55,0,.32, -.55,.92,.32, .025],[-.72,.95,.32, -.38,.95,.32, .04],[-.62,0,.78, -.62,1.5,.78, .025],[-.86,1.5,.78, -.4,1.5,.78, .04],
-    [.78,0,.66, .78,1.3,.66, .025],[.54,1.3,.66, 1.02,1.3,.66, .04]]},
-  guitar:{g:'Musicians',label:'Guitarist',h:1.78,r:.22,props:[[-.2,1.0,.2, .62,1.4,.16, .13]]},
-  bass:{g:'Musicians',label:'Bassist',h:1.8,r:.22,props:[[-.2,.95,.2, .8,1.52,.16, .13]]},
-  vocal:{g:'Musicians',label:'Vocalist with mic stand',h:1.72,r:.21,props:[[0,0,.4, 0,1.55,.32, .035],[-.14,.02,.4, .14,.02,.4, .05]]},
-  keys:{g:'Musicians',label:'Keyboardist',h:1.75,r:.22,props:[[-.66,.95,.42, .66,.95,.42, .1],[-.5,0,.42, -.5,.88,.42, .03],[.5,0,.42, .5,.88,.42, .03]]},
-  horn:{g:'Musicians',label:'Horn / sax player',h:1.75,r:.22,props:[[0,1.05,.18, 0,1.5,.4, .1]]},
-  violin:{g:'Musicians',label:'Violinist',h:1.75,r:.22,props:[[-.1,1.45,.12, .32,1.5,.42, .07]]},
-  cello:{g:'Musicians',label:'Cellist (seated)',h:1.32,r:.27,seat:'chair',props:[[0,.1,.44, 0,1.22,.38, .2]]},
-  dj:{g:'Musicians',label:'DJ at booth',h:1.78,r:.22,props:[[-.75,.85,.5, .75,.85,.5, .32]]}
-};
-const RISER_SIZES=[['2.44x1.22','4 × 8 ft deck'],['1.22x1.22','4 × 4 ft deck'],['2.44x2.44','8 × 8 ft drum riser'],['2.44x3.66','8 × 12 ft riser'],['2x1','2 × 1 m deck'],['custom','Custom size']];
-const RISER_H=[['.2','8 in (0.2 m)'],['.4','16 in (0.4 m)'],['.6','24 in (0.6 m)'],['.8','32 in (0.8 m)'],['1','40 in (1.0 m)'],['custom','Custom height']];
-const AMBIENT=[[0.1,'Blackout gallery / night field (0.1 lx)'],[1,'Dim gallery, rural night (1 lx)'],[5,'Urban night, exit signs (5 lx)'],[20,'Dusk, lit lobby spill (20 lx)'],[100,'Museum general lighting (100 lx)'],[400,'Office / civil twilight (400 lx)']];
 /* S (the live plan) lives in state/live.js */
-let uidN=1;const uid=p=>p+(uidN++).toString(36)+Math.random().toString(36).slice(2,5);
 
-function newProjector(over={}){
-  const m=MODEL[over.model]||MODEL['barco-udx-4k32'];
-  return Object.assign({id:uid('p'),name:'P'+(S?S.projectors.length+1:1),model:m.id,lens:defaultLens(m),zoom:.5,x:5,z:12,h:3.2,yaw:0,pitch:0,roll:0,shiftV:restShift(m,lensesFor(m).find(l=>l.id===defaultLens(m))),shiftH:0,content:'native',out:100,on:true,target:'auto',cLm:10000,cRw:1920,cRh:1200,cMin:1.2,cMax:1.8,cName:'My projector',cLensName:'My lens',lvl:'floor',autoMount:false,img:null,cost:null,ks:false,color:COLORS[(S?S.projectors.length:0)%COLORS.length]},over);
-}
-function newScreen(over={}){return Object.assign({id:uid('s'),name:'Screen '+(S?S.screens.length+1:1),type:'flat',w:6,h:3.375,aspect:'16:9',x:5,z:.15,elev:.5,yaw:0,tilt:0,R:8,convex:false,bend:'h',gain:1.0,cost:null},over);}
-function newPerson(over={}){return Object.assign({id:uid('h'),type:'standing',x:5,z:6,hh:null,yaw:0,lvl:'floor'},over);}
 function newRiser(over={}){return Object.assign({id:uid('r'),name:'Riser '+((S&&S.risers?S.risers.length:0)+1),w:2.44,d:1.22,h:.4,x:siteDims().W/2,z:2.5,yaw:0,gain:.08},over);}
-function thDefaults(){return {stageW:18,stageD:11,stageH:1.0,flyH:16,apron:1.8,apronW:14,proW:13,proH:7.5,houseW:20,houseL:24,houseH:11,rise:1,run:12,
-  seatW:15,seatD:15,seatFront:2.5,rowPitch:.95,seatPitch:.55,bal:true,balH:5.5,balD:7,balRows:5,wallGain:.12,stageGain:.08,cycGain:.8};}
-/* a new plan keeps the saved options, so trying an example or the wizard doesn't lose them */
-function freshState(){const ns=baseState();if(S){ns.options=S.options||[];ns.currency=S.currency;ns.proposal=S.proposal||ns.proposal;ns.look=S.look;}return ns;}
-function baseState(){return {name:'Untitled plan',units:'ft',mode:'indoor',look:lookDefaults(),room:{L:14,W:10,H:4.5,wallGain:.85,floorGain:.3,ceilGain:.8,walls:true,floor:true,ceil:true},
-  site:{L:70,W:60,rise:1,run:12,dir:0,gain:.18},th:thDefaults(),model:modelDefaults(),ambient:1,derate:85,uniformity:90,target:100,quality:'fine',beams:true,dist:'sel',view:'lum',lumUnit:'nits',
-  projectors:[],screens:[],people:[],risers:[],guides:[],snap:true,guideText:true,sel:null,measures:[],crowds:[],dimsV:1,
-  options:[],currency:'$',proposal:{by:'',for:'',notes:'',compare:true}};}
 
 /* ============================== GEOMETRY HELPERS ============================== */
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -197,7 +158,6 @@ let quads=[];
 /* ============================== IMPORTED MODEL (SketchUp export: .dae / .obj / .stl / .glb) ============================== */
 let RAWMODEL=null,MODELGEO=null,BVH=null,HF=null,MODELFILE=null,MODELMSG='';
 const UNIT_M={m:1,cm:.01,mm:.001,in:.0254,ft:.3048};
-function modelDefaults(){return {name:'',ext:'',units:'m',up:'auto',rot:0,scale:1,gain:.6,twoSided:true,ground:false,floorH:2,cut:1};}
 /* collect world-space triangles grouped by SketchUp group / component / material name */
 function rebuildModel(){
   MODELGEO=null;BVH=null;HF=null;if(!RAWMODEL)return;const M=S.model;
@@ -329,10 +289,6 @@ async function loadModelData(name,ext,data,fresh){
   changed('surf');render();if(fresh)setTimeout(()=>setCam('orbit'),50);
 }
 /* keep the source file in this browser so the plan reopens with its model */
-function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('throwline',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
-async function idbPut(v,key='model'){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(v,key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
-async function idbGet(key='model'){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('files','readonly');const r=t.objectStore('files').get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
-async function idbDel(key){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').delete(key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
 function renderModel(){
   const M=S.model;
   const a=sec('Imported model (SketchUp)');
@@ -569,7 +525,6 @@ const VMAT={front:cMat(THREE.FrontSide,{venue:true,content:false}),double:cMat(T
 const LOOK_COLS=[['theme','Theme grey'],['#CBB89D','Warm sand'],['#9FB4CC','Cool blue'],['#A9BBA2','Sage'],['#E9E6DF','Off-white'],['#5B6068','Charcoal']];
 const LOOK_PRESETS=[['Plain',{col:'theme',shade:false,style:'solid',pat:'none',edges:true}],['Clay',{col:'#CBB89D',shade:true,style:'solid',pat:'none',edges:true}],
   ['Blueprint',{col:'#9FB4CC',shade:true,style:'solid',pat:'grid',edges:true}],['See-through',{col:'theme',shade:true,style:'ghost',pat:'none',edges:true}],['Lines only',{col:'theme',shade:false,style:'lines',pat:'none',edges:true}]];
-function lookDefaults(){return {col:'theme',shade:false,style:'solid',op:.45,pat:'none',gs:S&&S.units==='m'?1:+(3/FT).toFixed(4),edges:true};}
 function isVenueSurf(sf){return sf.kind==='room'||sf.kind==='stage'||!!sf.isModel;}
 /* apply the look to the shared venue materials and the venue edge lines */
 function applyLook(){const L=S.look,see=L.style!=='solid';
@@ -711,7 +666,7 @@ function sec(title,actions){const s=el('div','sec');const h=el('h3');h.append(do
 function btn(t,fn,cls='btn sm'){const b=el('button',cls);b.type='button';b.textContent=t;b.addEventListener('click',fn);return b;}
 
 function select(kind,id){S.sel=id?{kind,id}:null;dirty.objs=true;const t={proj:'proj',scr:'scr',ppl:'ppl',rsr:'ppl'}[kind];if(t&&tab!==t)setTab(t);else render();}
-function setTab(t){tab=t;document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t?'true':'false'));render();try{localStorage.setItem('throwline:tab',t);}catch(e){}}
+function setTab(t){tab=t;document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t?'true':'false'));render();saveTab(t);}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.t)));
 
 function render(){panel.innerHTML='';({venue:renderVenue,proj:renderProj,scr:renderScr,ppl:renderPpl,rep:renderReport,cat:renderCatalog})[tab]();updateReadouts();}
@@ -1697,7 +1652,6 @@ function renameGuide(tag,g){const nm=tag.querySelector('.gname');if(!nm||tag._ed
   inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();done(true);}else if(e.key==='Escape'){e.preventDefault();done(false);}});
   inp.addEventListener('blur',()=>done(true));}
 labelsEl.addEventListener('dblclick',e=>{const t=e.target.closest('.gtag');if(!t||e.target.closest('.edin,[data-gdel]'))return;const g=S.guides.find(x=>x.id===t.dataset.id.slice(2));if(g)renameGuide(t,g);});
-function sameGuide(a,b){return a.run===b.run&&(a.run==='x'||Math.abs(a.x-b.x)<.005)&&(a.run==='z'||Math.abs(a.z-b.z)<.005)&&(a.run==='y'||(!!a.floor===!!b.floor&&(a.floor||Math.abs(a.y-b.y)<.005)));}
 function addGuide(run,over){const g=newGuide(run,over);const dup=S.guides.find(x=>sameGuide(x,g));
   if(dup){guideSel=dup.id;buildGuides();toast(`${dup.name} is already there`);if(tab!=='venue')setTab('venue');else render();return dup;}S.guides.push(g);guideSel=g.id;changed('obj');if(tab!=='venue')setTab('venue');else render();return g;}
 
@@ -2250,8 +2204,8 @@ function wzWhy(a){const ch=WZ.pick,sc=WZ.sc,L=WZ_LIGHT[a.light];
     ${flags.length?`<ul class="wzflags">${flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:''}`;}
 function wzCard(title,desc,on,fn,dis){const b=el('button','wzcard');b.type='button';b.setAttribute('aria-pressed',on?'true':'false');if(dis){b.disabled=true;}
   b.append(el('b','',esc(title)),el('span','',esc(desc)));b.addEventListener('click',fn);return b;}
-function openWizard(){if(!WZ)WZ=Object.assign(wzDefaults(),S&&S.wizard?{...S.wizard,step:0}:{});WZ.step=0;try{localStorage.setItem('throwline:wizardSeen','1');}catch(e){}wzRender();}
-function wzClose(){$('#modal').hidden=true;try{localStorage.setItem('throwline:wizardSeen','1');}catch(e){}}
+function openWizard(){if(!WZ)WZ=Object.assign(wzDefaults(),S&&S.wizard?{...S.wizard,step:0}:{});WZ.step=0;markWizardSeen();wzRender();}
+function wzClose(){$('#modal').hidden=true;markWizardSeen();}
 function wzRender(){const a=WZ;const steps=['Space','Surface','Light','Projector','Result'];
   openModal('Start here',b=>{b.classList.add('wzbox');
     const ind=el('div','wzsteps');steps.forEach((t,i)=>{const s=el('span',i===a.step?'on':i<a.step?'done':'',`${i+1}. ${t}`);ind.append(s);});b.append(ind);
@@ -2292,9 +2246,6 @@ function wzRender(){const a=WZ;const steps=['Space','Surface','Light','Projector
     b.append(nav);});}
 
 /* ============================== SAVE / LOAD ============================== */
-let saveT=null;
-function save(){S.lib=LIB;clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('throwline:plan',JSON.stringify(S));}catch(e){}},400);}
-function load(){try{const j=localStorage.getItem('throwline:plan');if(j){const o=JSON.parse(j);if(o&&o.projectors){return Object.assign(baseState(),o);}}}catch(e){}return null;}
 function toast(t){const d=el('div','chip');d.style.cssText='position:absolute;left:50%;bottom:14px;transform:translateX(-50%);color:var(--ink);border-color:var(--accent);z-index:5;max-width:90%';d.textContent=t;view.append(d);setTimeout(()=>d.remove(),4200);}
 function copyText(t){const done=()=>toast('Copied to clipboard');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>showText(t));}else showText(t);}
 function showText(t){openModal('Copy this text',(b)=>{const ta=el('textarea');ta.value=t;ta.readOnly=true;b.append(ta);setTimeout(()=>{ta.focus();ta.select();},50);});}
@@ -2324,15 +2275,15 @@ $('#viewMode').addEventListener('change',e=>setView(e.target.value));
 document.querySelectorAll('#dispSeg button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 $('#lumUnit').addEventListener('change',e=>{S.lumUnit=e.target.value;dirty.color=true;save();render();});
 function syncHeader(){$('#dimBtn').setAttribute('aria-pressed',S.dist!=='off'?'true':'false');$('#sceneName').value=S.name;document.querySelectorAll('#unitsSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.units?'true':'false'));$('#viewMode').value=S.view;document.querySelectorAll('#dispSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view?'true':'false'));$('#lumUnit').value=S.lumUnit;$('#beamBtn').setAttribute('aria-pressed',S.beams?'true':'false');}
-function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
+function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);withDefaults(S);restoreModel();S.people.forEach(h=>{if(h.yaw==null)h.yaw=0;});S.projectors.forEach(p=>{const d=newProjector();for(const k in d)if(p[k]===undefined)p[k]=d[k];});S.screens.forEach(s=>{if(typeof s.convex==='string')s.convex=s.convex==='true';});
   syncHeader();dirty.surf=dirty.objs=dirty.compute=true;setCam('orbit');save();render();}
 
 function restoreModel(){if(S.mode!=='model'||!S.model.name)return;if(MODELFILE&&MODELFILE.name===S.model.name&&RAWMODEL){rebuildModel();return;}
   idbGet().then(v=>{if(v&&v.name===S.model.name){loadModelData(v.name,v.ext,v.data,false);}else{MODELMSG=`Import ${S.model.name} again to see the model on this device.`;render();}}).catch(()=>{MODELMSG='This browser blocked storage. Import the model file again.';render();});}
 /* ============================== BOOT ============================== */
-loadLib();setS(load());const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
+loadLib();setS(load());const freshVisit=!S;if(S){mergeLib(S.lib);withDefaults(S);restoreModel();}else{preset('gallery');}
 S.units='ft';/* the app always opens in feet; the m / ft switch still changes it for the session */
-try{const t=localStorage.getItem('throwline:tab');if(t)tab=t;}catch(e){}
+{const t=loadTab();if(t)tab=t;}
 resize();syncHeader();buildSurfaces();buildObjects();compute();loadContent();setCam('orbit');setTab(tab);dirty.surf=dirty.objs=false;dirty.compute=false;
 loop();
-if(freshVisit){let seen=false;try{seen=localStorage.getItem('throwline:wizardSeen')==='1';}catch(e){}if(!seen)openWizard();}
+if(freshVisit){if(!wizardSeen())openWizard();}

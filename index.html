@@ -968,6 +968,221 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var lensRange2 = (p) => lensRange(p, LIB);
   var defaultLens2 = (m) => defaultLens(m, LIB);
   var clampShift2 = (p, axis) => clampShift(p, axis, modelOf2(p), lensOf2(p));
+
+  // src/state/plan.js
+  var COLORS = ["#E8873A", "#3E8FD8", "#3FB27F", "#C55BC4", "#D9C14A", "#E05A5A", "#5BC7C7", "#9C7CE8"];
+  var PT = {
+    standing: { g: "Audience", label: "Standing adult", h: 1.75, r: 0.22 },
+    child: { g: "Audience", label: "Standing child", h: 1.15, r: 0.17 },
+    chair: { g: "Audience", label: "Seated on chair", h: 1.32, r: 0.27, seat: "chair" },
+    floor: { g: "Audience", label: "Seated on floor", h: 0.9, r: 0.32 },
+    wheel: { g: "Audience", label: "Wheelchair user", h: 1.35, r: 0.36, seat: "wheel" },
+    arms: { g: "Audience", label: "Standing, arms raised", h: 2.2, r: 0.24 },
+    drums: { g: "Musicians", label: "Drummer at kit", h: 1.35, r: 0.27, seat: "stool", props: [
+      [0, 0.3, 0.48, 0, 0.3, 0.86, 0.28],
+      [0.5, 0, 0.3, 0.5, 0.58, 0.3, 0.2],
+      [-0.24, 0.56, 0.4, -0.24, 0.66, 0.4, 0.18],
+      [0, 0.86, 0.6, 0.34, 0.9, 0.58, 0.15],
+      [-0.55, 0, 0.32, -0.55, 0.92, 0.32, 0.025],
+      [-0.72, 0.95, 0.32, -0.38, 0.95, 0.32, 0.04],
+      [-0.62, 0, 0.78, -0.62, 1.5, 0.78, 0.025],
+      [-0.86, 1.5, 0.78, -0.4, 1.5, 0.78, 0.04],
+      [0.78, 0, 0.66, 0.78, 1.3, 0.66, 0.025],
+      [0.54, 1.3, 0.66, 1.02, 1.3, 0.66, 0.04]
+    ] },
+    guitar: { g: "Musicians", label: "Guitarist", h: 1.78, r: 0.22, props: [[-0.2, 1, 0.2, 0.62, 1.4, 0.16, 0.13]] },
+    bass: { g: "Musicians", label: "Bassist", h: 1.8, r: 0.22, props: [[-0.2, 0.95, 0.2, 0.8, 1.52, 0.16, 0.13]] },
+    vocal: { g: "Musicians", label: "Vocalist with mic stand", h: 1.72, r: 0.21, props: [[0, 0, 0.4, 0, 1.55, 0.32, 0.035], [-0.14, 0.02, 0.4, 0.14, 0.02, 0.4, 0.05]] },
+    keys: { g: "Musicians", label: "Keyboardist", h: 1.75, r: 0.22, props: [[-0.66, 0.95, 0.42, 0.66, 0.95, 0.42, 0.1], [-0.5, 0, 0.42, -0.5, 0.88, 0.42, 0.03], [0.5, 0, 0.42, 0.5, 0.88, 0.42, 0.03]] },
+    horn: { g: "Musicians", label: "Horn / sax player", h: 1.75, r: 0.22, props: [[0, 1.05, 0.18, 0, 1.5, 0.4, 0.1]] },
+    violin: { g: "Musicians", label: "Violinist", h: 1.75, r: 0.22, props: [[-0.1, 1.45, 0.12, 0.32, 1.5, 0.42, 0.07]] },
+    cello: { g: "Musicians", label: "Cellist (seated)", h: 1.32, r: 0.27, seat: "chair", props: [[0, 0.1, 0.44, 0, 1.22, 0.38, 0.2]] },
+    dj: { g: "Musicians", label: "DJ at booth", h: 1.78, r: 0.22, props: [[-0.75, 0.85, 0.5, 0.75, 0.85, 0.5, 0.32]] }
+  };
+  var RISER_SIZES = [["2.44x1.22", "4 × 8 ft deck"], ["1.22x1.22", "4 × 4 ft deck"], ["2.44x2.44", "8 × 8 ft drum riser"], ["2.44x3.66", "8 × 12 ft riser"], ["2x1", "2 × 1 m deck"], ["custom", "Custom size"]];
+  var RISER_H = [[".2", "8 in (0.2 m)"], [".4", "16 in (0.4 m)"], [".6", "24 in (0.6 m)"], [".8", "32 in (0.8 m)"], ["1", "40 in (1.0 m)"], ["custom", "Custom height"]];
+  var AMBIENT = [[0.1, "Blackout gallery / night field (0.1 lx)"], [1, "Dim gallery, rural night (1 lx)"], [5, "Urban night, exit signs (5 lx)"], [20, "Dusk, lit lobby spill (20 lx)"], [100, "Museum general lighting (100 lx)"], [400, "Office / civil twilight (400 lx)"]];
+  var uidN = 1;
+  var uid = (p) => p + (uidN++).toString(36) + Math.random().toString(36).slice(2, 5);
+  function newProjector(over = {}) {
+    const m = MODEL[over.model] || MODEL["barco-udx-4k32"];
+    return Object.assign({ id: uid("p"), name: "P" + (S ? S.projectors.length + 1 : 1), model: m.id, lens: defaultLens2(m), zoom: 0.5, x: 5, z: 12, h: 3.2, yaw: 0, pitch: 0, roll: 0, shiftV: restShift(m, lensesFor2(m).find((l) => l.id === defaultLens2(m))), shiftH: 0, content: "native", out: 100, on: true, target: "auto", cLm: 1e4, cRw: 1920, cRh: 1200, cMin: 1.2, cMax: 1.8, cName: "My projector", cLensName: "My lens", lvl: "floor", autoMount: false, img: null, cost: null, ks: false, color: COLORS[(S ? S.projectors.length : 0) % COLORS.length] }, over);
+  }
+  function newScreen(over = {}) {
+    return Object.assign({ id: uid("s"), name: "Screen " + (S ? S.screens.length + 1 : 1), type: "flat", w: 6, h: 3.375, aspect: "16:9", x: 5, z: 0.15, elev: 0.5, yaw: 0, tilt: 0, R: 8, convex: false, bend: "h", gain: 1, cost: null }, over);
+  }
+  function newPerson(over = {}) {
+    return Object.assign({ id: uid("h"), type: "standing", x: 5, z: 6, hh: null, yaw: 0, lvl: "floor" }, over);
+  }
+  function thDefaults() {
+    return {
+      stageW: 18,
+      stageD: 11,
+      stageH: 1,
+      flyH: 16,
+      apron: 1.8,
+      apronW: 14,
+      proW: 13,
+      proH: 7.5,
+      houseW: 20,
+      houseL: 24,
+      houseH: 11,
+      rise: 1,
+      run: 12,
+      seatW: 15,
+      seatD: 15,
+      seatFront: 2.5,
+      rowPitch: 0.95,
+      seatPitch: 0.55,
+      bal: true,
+      balH: 5.5,
+      balD: 7,
+      balRows: 5,
+      wallGain: 0.12,
+      stageGain: 0.08,
+      cycGain: 0.8
+    };
+  }
+  function freshState() {
+    const ns = baseState();
+    if (S) {
+      ns.options = S.options || [];
+      ns.currency = S.currency;
+      ns.proposal = S.proposal || ns.proposal;
+      ns.look = S.look;
+    }
+    return ns;
+  }
+  function baseState() {
+    return {
+      name: "Untitled plan",
+      units: "ft",
+      mode: "indoor",
+      look: lookDefaults(),
+      room: { L: 14, W: 10, H: 4.5, wallGain: 0.85, floorGain: 0.3, ceilGain: 0.8, walls: true, floor: true, ceil: true },
+      site: { L: 70, W: 60, rise: 1, run: 12, dir: 0, gain: 0.18 },
+      th: thDefaults(),
+      model: modelDefaults(),
+      ambient: 1,
+      derate: 85,
+      uniformity: 90,
+      target: 100,
+      quality: "fine",
+      beams: true,
+      dist: "sel",
+      view: "lum",
+      lumUnit: "nits",
+      projectors: [],
+      screens: [],
+      people: [],
+      risers: [],
+      guides: [],
+      snap: true,
+      guideText: true,
+      sel: null,
+      measures: [],
+      crowds: [],
+      dimsV: 1,
+      options: [],
+      currency: "$",
+      proposal: { by: "", for: "", notes: "", compare: true }
+    };
+  }
+  function modelDefaults() {
+    return { name: "", ext: "", units: "m", up: "auto", rot: 0, scale: 1, gain: 0.6, twoSided: true, ground: false, floorH: 2, cut: 1 };
+  }
+  function lookDefaults() {
+    return { col: "theme", shade: false, style: "solid", op: 0.45, pat: "none", gs: S && S.units === "m" ? 1 : +(3 / FT).toFixed(4), edges: true };
+  }
+  function sameGuide(a, b) {
+    return a.run === b.run && (a.run === "x" || Math.abs(a.x - b.x) < 5e-3) && (a.run === "z" || Math.abs(a.z - b.z) < 5e-3) && (a.run === "y" || !!a.floor === !!b.floor && (a.floor || Math.abs(a.y - b.y) < 5e-3));
+  }
+  function withDefaults(o) {
+    o.th = Object.assign(thDefaults(), o.th || {});
+    o.model = Object.assign(modelDefaults(), o.model || {});
+    o.look = Object.assign(lookDefaults(), o.look || {});
+    if (!Array.isArray(o.risers)) o.risers = [];
+    if (!Array.isArray(o.guides)) o.guides = [];
+    o.guides.forEach((g) => {
+      g.name = String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/, "$1");
+      if (g.floor == null) g.floor = Math.abs(+g.y || 0) < 5e-3;
+    });
+    o.guides = o.guides.filter((g, i) => !o.guides.slice(0, i).some((x) => sameGuide(x, g)));
+    if (!Array.isArray(o.measures)) o.measures = [];
+    if (!Array.isArray(o.crowds)) o.crowds = [];
+    if (!o.dimsV) {
+      o.dist = "sel";
+      o.dimsV = 1;
+    }
+    if (o.snap == null) o.snap = true;
+    if (o.guideText == null) o.guideText = true;
+    return o;
+  }
+
+  // src/state/storage.js
+  function idb() {
+    return new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open("throwline", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("files");
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      } catch (e) {
+        rej(e);
+      }
+    });
+  }
+  async function idbPut(v, key = "model") {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const t = db.transaction("files", "readwrite");
+      t.objectStore("files").put(v, key);
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  }
+  async function idbGet(key = "model") {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const t = db.transaction("files", "readonly");
+      const r = t.objectStore("files").get(key);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function idbDel(key) {
+    const db = await idb();
+    return new Promise((res, rej) => {
+      const t = db.transaction("files", "readwrite");
+      t.objectStore("files").delete(key);
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  }
+  var saveT = null;
+  function save() {
+    S.lib = LIB;
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      try {
+        localStorage.setItem("throwline:plan", JSON.stringify(S));
+      } catch (e) {
+      }
+    }, 400);
+  }
+  function load() {
+    try {
+      const j = localStorage.getItem("throwline:plan");
+      if (j) {
+        const o = JSON.parse(j);
+        if (o && o.projectors) {
+          return Object.assign(baseState(), o);
+        }
+      }
+    } catch (e) {
+    }
+    return null;
+  }
   function loadLib() {
     try {
       const j = localStorage.getItem("throwline:lib");
@@ -988,6 +1203,32 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     const n = mergeLib(LIB, o);
     saveLib();
     return n;
+  }
+  function loadTab() {
+    try {
+      return localStorage.getItem("throwline:tab");
+    } catch (e) {
+      return null;
+    }
+  }
+  function saveTab(t) {
+    try {
+      localStorage.setItem("throwline:tab", t);
+    } catch (e) {
+    }
+  }
+  function wizardSeen() {
+    try {
+      return localStorage.getItem("throwline:wizardSeen") === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+  function markWizardSeen() {
+    try {
+      localStorage.setItem("throwline:wizardSeen", "1");
+    } catch (e) {
+    }
   }
 
   // src/core/optics.js
@@ -1554,126 +1795,8 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return e;
   };
   var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  var COLORS = ["#E8873A", "#3E8FD8", "#3FB27F", "#C55BC4", "#D9C14A", "#E05A5A", "#5BC7C7", "#9C7CE8"];
-  var PT = {
-    standing: { g: "Audience", label: "Standing adult", h: 1.75, r: 0.22 },
-    child: { g: "Audience", label: "Standing child", h: 1.15, r: 0.17 },
-    chair: { g: "Audience", label: "Seated on chair", h: 1.32, r: 0.27, seat: "chair" },
-    floor: { g: "Audience", label: "Seated on floor", h: 0.9, r: 0.32 },
-    wheel: { g: "Audience", label: "Wheelchair user", h: 1.35, r: 0.36, seat: "wheel" },
-    arms: { g: "Audience", label: "Standing, arms raised", h: 2.2, r: 0.24 },
-    drums: { g: "Musicians", label: "Drummer at kit", h: 1.35, r: 0.27, seat: "stool", props: [
-      [0, 0.3, 0.48, 0, 0.3, 0.86, 0.28],
-      [0.5, 0, 0.3, 0.5, 0.58, 0.3, 0.2],
-      [-0.24, 0.56, 0.4, -0.24, 0.66, 0.4, 0.18],
-      [0, 0.86, 0.6, 0.34, 0.9, 0.58, 0.15],
-      [-0.55, 0, 0.32, -0.55, 0.92, 0.32, 0.025],
-      [-0.72, 0.95, 0.32, -0.38, 0.95, 0.32, 0.04],
-      [-0.62, 0, 0.78, -0.62, 1.5, 0.78, 0.025],
-      [-0.86, 1.5, 0.78, -0.4, 1.5, 0.78, 0.04],
-      [0.78, 0, 0.66, 0.78, 1.3, 0.66, 0.025],
-      [0.54, 1.3, 0.66, 1.02, 1.3, 0.66, 0.04]
-    ] },
-    guitar: { g: "Musicians", label: "Guitarist", h: 1.78, r: 0.22, props: [[-0.2, 1, 0.2, 0.62, 1.4, 0.16, 0.13]] },
-    bass: { g: "Musicians", label: "Bassist", h: 1.8, r: 0.22, props: [[-0.2, 0.95, 0.2, 0.8, 1.52, 0.16, 0.13]] },
-    vocal: { g: "Musicians", label: "Vocalist with mic stand", h: 1.72, r: 0.21, props: [[0, 0, 0.4, 0, 1.55, 0.32, 0.035], [-0.14, 0.02, 0.4, 0.14, 0.02, 0.4, 0.05]] },
-    keys: { g: "Musicians", label: "Keyboardist", h: 1.75, r: 0.22, props: [[-0.66, 0.95, 0.42, 0.66, 0.95, 0.42, 0.1], [-0.5, 0, 0.42, -0.5, 0.88, 0.42, 0.03], [0.5, 0, 0.42, 0.5, 0.88, 0.42, 0.03]] },
-    horn: { g: "Musicians", label: "Horn / sax player", h: 1.75, r: 0.22, props: [[0, 1.05, 0.18, 0, 1.5, 0.4, 0.1]] },
-    violin: { g: "Musicians", label: "Violinist", h: 1.75, r: 0.22, props: [[-0.1, 1.45, 0.12, 0.32, 1.5, 0.42, 0.07]] },
-    cello: { g: "Musicians", label: "Cellist (seated)", h: 1.32, r: 0.27, seat: "chair", props: [[0, 0.1, 0.44, 0, 1.22, 0.38, 0.2]] },
-    dj: { g: "Musicians", label: "DJ at booth", h: 1.78, r: 0.22, props: [[-0.75, 0.85, 0.5, 0.75, 0.85, 0.5, 0.32]] }
-  };
-  var RISER_SIZES = [["2.44x1.22", "4 × 8 ft deck"], ["1.22x1.22", "4 × 4 ft deck"], ["2.44x2.44", "8 × 8 ft drum riser"], ["2.44x3.66", "8 × 12 ft riser"], ["2x1", "2 × 1 m deck"], ["custom", "Custom size"]];
-  var RISER_H = [[".2", "8 in (0.2 m)"], [".4", "16 in (0.4 m)"], [".6", "24 in (0.6 m)"], [".8", "32 in (0.8 m)"], ["1", "40 in (1.0 m)"], ["custom", "Custom height"]];
-  var AMBIENT = [[0.1, "Blackout gallery / night field (0.1 lx)"], [1, "Dim gallery, rural night (1 lx)"], [5, "Urban night, exit signs (5 lx)"], [20, "Dusk, lit lobby spill (20 lx)"], [100, "Museum general lighting (100 lx)"], [400, "Office / civil twilight (400 lx)"]];
-  var uidN = 1;
-  var uid = (p) => p + (uidN++).toString(36) + Math.random().toString(36).slice(2, 5);
-  function newProjector(over = {}) {
-    const m = MODEL[over.model] || MODEL["barco-udx-4k32"];
-    return Object.assign({ id: uid("p"), name: "P" + (S ? S.projectors.length + 1 : 1), model: m.id, lens: defaultLens2(m), zoom: 0.5, x: 5, z: 12, h: 3.2, yaw: 0, pitch: 0, roll: 0, shiftV: restShift(m, lensesFor2(m).find((l) => l.id === defaultLens2(m))), shiftH: 0, content: "native", out: 100, on: true, target: "auto", cLm: 1e4, cRw: 1920, cRh: 1200, cMin: 1.2, cMax: 1.8, cName: "My projector", cLensName: "My lens", lvl: "floor", autoMount: false, img: null, cost: null, ks: false, color: COLORS[(S ? S.projectors.length : 0) % COLORS.length] }, over);
-  }
-  function newScreen(over = {}) {
-    return Object.assign({ id: uid("s"), name: "Screen " + (S ? S.screens.length + 1 : 1), type: "flat", w: 6, h: 3.375, aspect: "16:9", x: 5, z: 0.15, elev: 0.5, yaw: 0, tilt: 0, R: 8, convex: false, bend: "h", gain: 1, cost: null }, over);
-  }
-  function newPerson(over = {}) {
-    return Object.assign({ id: uid("h"), type: "standing", x: 5, z: 6, hh: null, yaw: 0, lvl: "floor" }, over);
-  }
   function newRiser(over = {}) {
     return Object.assign({ id: uid("r"), name: "Riser " + ((S && S.risers ? S.risers.length : 0) + 1), w: 2.44, d: 1.22, h: 0.4, x: siteDims().W / 2, z: 2.5, yaw: 0, gain: 0.08 }, over);
-  }
-  function thDefaults() {
-    return {
-      stageW: 18,
-      stageD: 11,
-      stageH: 1,
-      flyH: 16,
-      apron: 1.8,
-      apronW: 14,
-      proW: 13,
-      proH: 7.5,
-      houseW: 20,
-      houseL: 24,
-      houseH: 11,
-      rise: 1,
-      run: 12,
-      seatW: 15,
-      seatD: 15,
-      seatFront: 2.5,
-      rowPitch: 0.95,
-      seatPitch: 0.55,
-      bal: true,
-      balH: 5.5,
-      balD: 7,
-      balRows: 5,
-      wallGain: 0.12,
-      stageGain: 0.08,
-      cycGain: 0.8
-    };
-  }
-  function freshState() {
-    const ns = baseState();
-    if (S) {
-      ns.options = S.options || [];
-      ns.currency = S.currency;
-      ns.proposal = S.proposal || ns.proposal;
-      ns.look = S.look;
-    }
-    return ns;
-  }
-  function baseState() {
-    return {
-      name: "Untitled plan",
-      units: "ft",
-      mode: "indoor",
-      look: lookDefaults(),
-      room: { L: 14, W: 10, H: 4.5, wallGain: 0.85, floorGain: 0.3, ceilGain: 0.8, walls: true, floor: true, ceil: true },
-      site: { L: 70, W: 60, rise: 1, run: 12, dir: 0, gain: 0.18 },
-      th: thDefaults(),
-      model: modelDefaults(),
-      ambient: 1,
-      derate: 85,
-      uniformity: 90,
-      target: 100,
-      quality: "fine",
-      beams: true,
-      dist: "sel",
-      view: "lum",
-      lumUnit: "nits",
-      projectors: [],
-      screens: [],
-      people: [],
-      risers: [],
-      guides: [],
-      snap: true,
-      guideText: true,
-      sel: null,
-      measures: [],
-      crowds: [],
-      dimsV: 1,
-      options: [],
-      currency: "$",
-      proposal: { by: "", for: "", notes: "", compare: true }
-    };
   }
   var V = (x, y, z) => new THREE.Vector3(x, y, z);
   function slope() {
@@ -1978,9 +2101,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var MODELFILE = null;
   var MODELMSG = "";
   var UNIT_M = { m: 1, cm: 0.01, mm: 1e-3, in: 0.0254, ft: 0.3048 };
-  function modelDefaults() {
-    return { name: "", ext: "", units: "m", up: "auto", rot: 0, scale: 1, gain: 0.6, twoSided: true, ground: false, floorH: 2, cut: 1 };
-  }
   function rebuildModel() {
     MODELGEO = null;
     BVH = null;
@@ -2397,45 +2517,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     changed("surf");
     render();
     if (fresh) setTimeout(() => setCam("orbit"), 50);
-  }
-  function idb() {
-    return new Promise((res, rej) => {
-      try {
-        const r = indexedDB.open("throwline", 1);
-        r.onupgradeneeded = () => r.result.createObjectStore("files");
-        r.onsuccess = () => res(r.result);
-        r.onerror = () => rej(r.error);
-      } catch (e) {
-        rej(e);
-      }
-    });
-  }
-  async function idbPut(v, key = "model") {
-    const db = await idb();
-    return new Promise((res, rej) => {
-      const t = db.transaction("files", "readwrite");
-      t.objectStore("files").put(v, key);
-      t.oncomplete = () => res();
-      t.onerror = () => rej(t.error);
-    });
-  }
-  async function idbGet(key = "model") {
-    const db = await idb();
-    return new Promise((res, rej) => {
-      const t = db.transaction("files", "readonly");
-      const r = t.objectStore("files").get(key);
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
-  }
-  async function idbDel(key) {
-    const db = await idb();
-    return new Promise((res, rej) => {
-      const t = db.transaction("files", "readwrite");
-      t.objectStore("files").delete(key);
-      t.oncomplete = () => res();
-      t.onerror = () => rej(t.error);
-    });
   }
   function renderModel() {
     const M = S.model;
@@ -2922,9 +3003,6 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     ["See-through", { col: "theme", shade: true, style: "ghost", pat: "none", edges: true }],
     ["Lines only", { col: "theme", shade: false, style: "lines", pat: "none", edges: true }]
   ];
-  function lookDefaults() {
-    return { col: "theme", shade: false, style: "solid", op: 0.45, pat: "none", gs: S && S.units === "m" ? 1 : +(3 / FT).toFixed(4), edges: true };
-  }
   function isVenueSurf(sf) {
     return sf.kind === "room" || sf.kind === "stage" || !!sf.isModel;
   }
@@ -3437,10 +3515,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     tab = t;
     document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.t === t ? "true" : "false"));
     render();
-    try {
-      localStorage.setItem("throwline:tab", t);
-    } catch (e) {
-    }
+    saveTab(t);
   }
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.t)));
   function render() {
@@ -6278,9 +6353,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const g = S.guides.find((x) => x.id === t.dataset.id.slice(2));
     if (g) renameGuide(t, g);
   });
-  function sameGuide(a, b) {
-    return a.run === b.run && (a.run === "x" || Math.abs(a.x - b.x) < 5e-3) && (a.run === "z" || Math.abs(a.z - b.z) < 5e-3) && (a.run === "y" || !!a.floor === !!b.floor && (a.floor || Math.abs(a.y - b.y) < 5e-3));
-  }
   function addGuide(run, over) {
     const g = newGuide(run, over);
     const dup = S.guides.find((x) => sameGuide(x, g));
@@ -7696,18 +7768,12 @@ ${vis.join("\n")}
   function openWizard() {
     if (!WZ) WZ = Object.assign(wzDefaults(), S && S.wizard ? { ...S.wizard, step: 0 } : {});
     WZ.step = 0;
-    try {
-      localStorage.setItem("throwline:wizardSeen", "1");
-    } catch (e) {
-    }
+    markWizardSeen();
     wzRender();
   }
   function wzClose() {
     $("#modal").hidden = true;
-    try {
-      localStorage.setItem("throwline:wizardSeen", "1");
-    } catch (e) {
-    }
+    markWizardSeen();
   }
   function wzRender() {
     const a = WZ;
@@ -7850,30 +7916,6 @@ ${vis.join("\n")}
       }
       b.append(nav);
     });
-  }
-  var saveT = null;
-  function save() {
-    S.lib = LIB;
-    clearTimeout(saveT);
-    saveT = setTimeout(() => {
-      try {
-        localStorage.setItem("throwline:plan", JSON.stringify(S));
-      } catch (e) {
-      }
-    }, 400);
-  }
-  function load() {
-    try {
-      const j = localStorage.getItem("throwline:plan");
-      if (j) {
-        const o = JSON.parse(j);
-        if (o && o.projectors) {
-          return Object.assign(baseState(), o);
-        }
-      }
-    } catch (e) {
-    }
-    return null;
   }
   function toast(t) {
     const d = el("div", "chip");
@@ -8024,25 +8066,8 @@ ${vis.join("\n")}
   function afterLoad() {
     setTimeout(loadContent, 0);
     mergeLib2(S.lib);
-    S.th = Object.assign(thDefaults(), S.th || {});
-    S.model = Object.assign(modelDefaults(), S.model || {});
-    S.look = Object.assign(lookDefaults(), S.look || {});
+    withDefaults(S);
     restoreModel();
-    if (!Array.isArray(S.risers)) S.risers = [];
-    if (!Array.isArray(S.guides)) S.guides = [];
-    S.guides.forEach((g) => {
-      g.name = String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/, "$1");
-      if (g.floor == null) g.floor = Math.abs(+g.y || 0) < 5e-3;
-    });
-    S.guides = S.guides.filter((g, i) => !S.guides.slice(0, i).some((o) => sameGuide(o, g)));
-    if (!Array.isArray(S.measures)) S.measures = [];
-    if (!Array.isArray(S.crowds)) S.crowds = [];
-    if (!S.dimsV) {
-      S.dist = "sel";
-      S.dimsV = 1;
-    }
-    if (S.snap == null) S.snap = true;
-    if (S.guideText == null) S.guideText = true;
     S.people.forEach((h) => {
       if (h.yaw == null) h.yaw = 0;
     });
@@ -8082,33 +8107,15 @@ ${vis.join("\n")}
   var freshVisit = !S;
   if (S) {
     mergeLib2(S.lib);
-    S.th = Object.assign(thDefaults(), S.th || {});
-    S.model = Object.assign(modelDefaults(), S.model || {});
-    S.look = Object.assign(lookDefaults(), S.look || {});
+    withDefaults(S);
     restoreModel();
-    if (!Array.isArray(S.risers)) S.risers = [];
-    if (!Array.isArray(S.guides)) S.guides = [];
-    S.guides.forEach((g) => {
-      g.name = String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/, "$1");
-      if (g.floor == null) g.floor = Math.abs(+g.y || 0) < 5e-3;
-    });
-    S.guides = S.guides.filter((g, i) => !S.guides.slice(0, i).some((o) => sameGuide(o, g)));
-    if (!Array.isArray(S.measures)) S.measures = [];
-    if (!Array.isArray(S.crowds)) S.crowds = [];
-    if (!S.dimsV) {
-      S.dist = "sel";
-      S.dimsV = 1;
-    }
-    if (S.snap == null) S.snap = true;
-    if (S.guideText == null) S.guideText = true;
   } else {
     preset("gallery");
   }
   S.units = "ft";
-  try {
-    const t = localStorage.getItem("throwline:tab");
+  {
+    const t = loadTab();
     if (t) tab = t;
-  } catch (e) {
   }
   resize();
   syncHeader();
@@ -8122,12 +8129,7 @@ ${vis.join("\n")}
   dirty.compute = false;
   loop();
   if (freshVisit) {
-    let seen = false;
-    try {
-      seen = localStorage.getItem("throwline:wizardSeen") === "1";
-    } catch (e) {
-    }
-    if (!seen) openWizard();
+    if (!wizardSeen()) openWizard();
   }
 })();
 </script>
