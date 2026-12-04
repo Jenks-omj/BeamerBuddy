@@ -9437,8 +9437,8 @@ textarea.notes {
       for (const k of ["x", "y", "z"]) {
         const d = b[k] - a[k];
         let s = null;
-        if (b[k] > hi[k]) s = (hi[k] - a[k]) / d;
-        else if (b[k] < lo[k]) s = (lo[k] - a[k]) / d;
+        if (d > 0 && b[k] > hi[k]) s = (hi[k] - a[k]) / d;
+        else if (d < 0 && b[k] < lo[k]) s = (lo[k] - a[k]) / d;
         if (s != null && (t == null || s < t)) t = Math.max(0, s);
       }
       return t;
@@ -9464,9 +9464,15 @@ textarea.notes {
     const best = Math.abs(ax.x - s.x) >= Math.abs(az.z - s.z) ? ax : az;
     return { x: best.x, z: best.z, blocked: true };
   }
+  var WALL_MAX = 1.5;
   function insideFromProbes(probes2) {
     const hits = probes2.filter((p) => p.hit);
-    return hits.length >= 3 && hits.filter((p) => p.back).length >= 3;
+    if (hits.length < 3 || hits.filter((p) => p.back).length < 3) return false;
+    const thin = (i, j) => {
+      const a = probes2[i], b = probes2[j];
+      return a.back && b.back && (a.t ?? 0) + (b.t ?? 0) <= WALL_MAX;
+    };
+    return thin(0, 1) || thin(2, 3);
   }
 
   // src/scene/collide.js
@@ -9496,10 +9502,22 @@ textarea.notes {
       const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
       if (len < 1e-9) return t0;
       const ahead = clr / len;
-      const h = bvhTrace(a.x, a.y, a.z, dx, dy, dz, 1e-6, 1 + ahead, false);
+      let from = 1e-6, h = null;
+      for (let i = 0; i < 8; i++) {
+        h = bvhTrace(a.x, a.y, a.z, dx, dy, dz, from, 1 + ahead, false);
+        if (!h || !flat(h.tri)) break;
+        from = h.t + 1e-6;
+        h = null;
+      }
       const t1 = h ? Math.max(0, h.t - ahead) : null;
       return t0 == null ? t1 : t1 == null ? t0 : Math.min(t0, t1);
     };
+  }
+  function flat(tri) {
+    const T = BVH.tris, i = tri * 9;
+    const ux = T[i + 3] - T[i], uy = T[i + 4] - T[i + 1], uz = T[i + 5] - T[i + 2], vx = T[i + 6] - T[i], vy = T[i + 7] - T[i + 1], vz = T[i + 8] - T[i + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    return Math.abs(ny) > 0.7 * Math.hypot(nx, ny, nz);
   }
   function probes(o) {
     HORIZ = HORIZ || [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
@@ -12245,6 +12263,8 @@ textarea.notes {
         `<dt>Area</dt><dd>${S.units === "ft" ? (x.w * x.h * FT * FT).toFixed(1) + " ft²" : (x.w * x.h).toFixed(1) + " m²"}</dd><dt>Chord width</dt><dd>${fmtLen(chordOf(x))}</dd>${arcVOf(x) ? `<dt>Chord height</dt><dd>${fmtLen(chordHOf(x))}</dd>` : ""}<dt>Covered</dt><dd>${pct(st.cov)}</dd><dt>Average</dt><dd>${fmtL(st.avg, x.gain)}</dd><dt>Min – max</dt><dd>${fmtL(st.mn, x.gain)} – ${fmtL(st.mx, x.gain)}</dd><dt>Uniformity</dt><dd>${pct(u)}</dd><dt>Blend overlap</dt><dd>${pct(st.ov)}</dd><dt>Shadowed by people</dt><dd>${pct(st.shd)}</dd><dt>Contrast at ${S.ambient} lx</dt><dd>${isFinite(st.contrast) ? st.contrast.toFixed(0) + ":1" : "∞"}</dd><dt>Aimed here</dt><dd>${hitters.length ? esc(hitters.join(", ")) : "—"}</dd>`
       );
       const ws = shadowGroups(st).map((g) => ({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
+      const ww = wallWarning(x, "scr");
+      if (ww) ws.unshift({ lvl: "warn", t: ww });
       if (st.cov > 0 && st.avg < S.target * 0.7)
         ws.push({ lvl: "warn", t: `Below the ${fmtL(S.target, x.gain)} target.` });
       else if (st.cov > 0)

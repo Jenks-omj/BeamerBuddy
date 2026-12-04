@@ -53,3 +53,26 @@ test('boxHit: a start within 1 mm past a flush face still collides', () => {
   const h = boxHit(BOX, 0);
   assert.equal(h(P(-0.0004, 5), P(-2, 5)), 0);
 });
+
+test('boxHit: no movement on an axis never makes an exit there (no Infinity or NaN)', () => {
+  const h = boxHit(BOX, 0.02);
+  assert.equal(h({ x: 0.02 - 1e-16, y: 1, z: 5 }, { x: 0.02 - 1e-16, y: 1, z: 6 }), null);
+  assert.equal(h({ x: 9.9804, y: 1, z: 5 }, { x: 9.9804, y: 1, z: 6 }), null);
+});
+
+test('sliding along a non-millimetre wall keeps moving and stays finite', () => {
+  const h = boxHit({ x0: 0, x1: 16.2236, y0: -1e9, y1: 1e9, z0: 0, z1: 20 }, 0.3);
+  let p = { x: 15.924, y: 1, z: 10 };
+  for (let i = 0; i < 20; i++) {
+    const r = sweep(p, { x: p.x + 0.5, y: 1, z: p.z + 0.1 }, h);
+    assert.ok(Number.isFinite(r.x) && Number.isFinite(r.z));
+    p = { x: +r.x.toFixed(3), y: 1, z: +r.z.toFixed(3) };
+  }
+  assert.ok(p.z > 11.9);
+});
+
+test('inside needs nearby back faces on both sides: a model with flipped faces is not "inside" everywhere', () => {
+  const far = (t) => ({ hit: true, back: true, t });
+  assert.equal(insideFromProbes([far(4), far(5), far(3), far(9)]), false);
+  assert.equal(insideFromProbes([far(0.2), far(0.3), far(6), far(7)]), true);
+});

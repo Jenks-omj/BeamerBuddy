@@ -41,10 +41,34 @@ export function venueHit(clr) {
       len = Math.hypot(dx, dy, dz);
     if (len < 1e-9) return t0;
     const ahead = clr / len;
-    const h = bvhTrace(a.x, a.y, a.z, dx, dy, dz, 1e-6, 1 + ahead, false);
+    /* drags are level: only walls stop them, so a floor, step top, threshold or ceiling face the sweep grazes is
+       stepped past (a screen standing on the floor slides along it) */
+    let from = 1e-6,
+      h = null;
+    for (let i = 0; i < 8; i++) {
+      h = bvhTrace(a.x, a.y, a.z, dx, dy, dz, from, 1 + ahead, false);
+      if (!h || !flat(h.tri)) break;
+      from = h.t + 1e-6;
+      h = null;
+    }
     const t1 = h ? Math.max(0, h.t - ahead) : null;
     return t0 == null ? t1 : t1 == null ? t0 : Math.min(t0, t1);
   };
+}
+/* a near-horizontal triangle (floor, ceiling, step top): its normal is within ~45° of vertical */
+function flat(tri) {
+  const T = BVH.tris,
+    i = tri * 9;
+  const ux = T[i + 3] - T[i],
+    uy = T[i + 4] - T[i + 1],
+    uz = T[i + 5] - T[i + 2],
+    vx = T[i + 6] - T[i],
+    vy = T[i + 7] - T[i + 1],
+    vz = T[i + 8] - T[i + 2];
+  const nx = uy * vz - uz * vy,
+    ny = uz * vx - ux * vz,
+    nz = ux * vy - uy * vx;
+  return Math.abs(ny) > 0.7 * Math.hypot(nx, ny, nz);
 }
 /* four horizontal rays: does the spot sit inside a solid, or behind a wall's back face */
 function probes(o) {

@@ -17,8 +17,9 @@ export function boxHit(box, clr) {
     for (const k of ['x', 'y', 'z']) {
       const d = b[k] - a[k];
       let s = null;
-      if (b[k] > hi[k]) s = (hi[k] - a[k]) / d;
-      else if (b[k] < lo[k]) s = (lo[k] - a[k]) / d;
+      /* only a move outward on this axis can leave through its face: no movement (a slide) never does */
+      if (d > 0 && b[k] > hi[k]) s = (hi[k] - a[k]) / d;
+      else if (d < 0 && b[k] < lo[k]) s = (lo[k] - a[k]) / d;
       if (s != null && (t == null || s < t)) t = Math.max(0, s);
     }
     return t;
@@ -49,8 +50,17 @@ export function sweep(from, to, firstHit, pts = ZERO) {
   return { x: best.x, z: best.z, blocked: true };
 }
 
-/* four horizontal rays from a spot: inside a solid (or behind a wall) when 3+ hit and 3+ of those hit a face's back */
+/* four horizontal rays from a spot, in the order +x, −x, +z, −z: inside a solid (or behind a wall) when 3+ hit and 3+
+   of those hit a face's back, and one opposite pair of back faces is a wall's thickness apart. That last check keeps a
+   model with flipped faces (every room wall seen from behind, metres away) from reading as inside everywhere */
+export const WALL_MAX = 1.5;
 export function insideFromProbes(probes) {
   const hits = probes.filter((p) => p.hit);
-  return hits.length >= 3 && hits.filter((p) => p.back).length >= 3;
+  if (hits.length < 3 || hits.filter((p) => p.back).length < 3) return false;
+  const thin = (i, j) => {
+    const a = probes[i],
+      b = probes[j];
+    return a.back && b.back && (a.t ?? 0) + (b.t ?? 0) <= WALL_MAX;
+  };
+  return thin(0, 1) || thin(2, 3);
 }
