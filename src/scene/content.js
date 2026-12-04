@@ -1,13 +1,17 @@
 // Content preview: each projector's artwork image projected onto every surface. Images stay in this browser.
 import { D2R, PI } from '../core/units.js';
+import { PJ } from './compute.js';
 import { V } from './geometry.js';
+import { CMAT, VMAT, applyLook, isVenueSurf, ramp, tFor } from './look.js';
 import { TC, renderer } from './three.js';
 import { uid } from '../state/plan.js';
 import { idbDel, idbGet, idbPut } from '../state/storage.js';
-import { changed, dirty, drawLegend, render, setView, tab, toast } from '../main.js';
-import { PJ } from './compute.js';
-import { CMAT, VMAT, applyLook, isVenueSurf, ramp, tFor } from './look.js';
-import { CSLOT, S, surfaces } from '../state/live.js';
+import { CSLOT, S, surfaces, tab } from '../state/live.js';
+import { toast } from '../ui/dom.js';
+import { setView } from '../ui/header.js';
+import { drawLegend } from '../ui/legend.js';
+import { dirty } from '../ui/loop.js';
+import { changed, render } from '../ui/panel.js';
 export let WHITE,CUNI;
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initContent(){

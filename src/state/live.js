@@ -29,3 +29,12 @@ export function setCSLOT(v) { return CSLOT = v; }
 
 export let CEXPN=0;
 export function setCEXPN(v) { return CEXPN = v; }
+
+export let tab='proj';
+export function setTabValue(v) { return tab = v; }
+
+export let guideSnap=null;
+export function setGuideSnap(v) { return guideSnap = v; }
+
+export let draft=false;
+export function setDraft(v) { return draft = v; }

@@ -1,11 +1,10 @@
 // Projector beams and the traced edges of each projector's picture.
 import { picEdge } from '../core/keystone.js';
-import { disposeGroup } from './surfaces.js';
-import { G } from './three.js';
-import { draft } from '../main.js';
 import { PJ, stats } from './compute.js';
 import { BVH, bvhRay } from './model.js';
-import { S, surfaces } from '../state/live.js';
+import { disposeGroup } from './surfaces.js';
+import { G } from './three.js';
+import { S, draft, surfaces } from '../state/live.js';
 /* ---------- beams ---------- */
 export function buildBeams(){
   disposeGroup(G.beams);if(!S.beams)return;

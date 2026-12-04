@@ -4,15 +4,17 @@ import { illuminate, projectorAverage, screenStats } from '../core/light.js';
 import { buildCapsules } from '../core/occlusion.js';
 import { projectorOptics } from '../core/optics.js';
 import { D2R, clamp, pct } from '../core/units.js';
-import { V, aspectVal, lensPos, personBase, projBasis } from './geometry.js';
-import { fmtLen, lensOf, lensRange, modelOf } from '../state/bound.js';
-import { PT } from '../state/plan.js';
-import { contentPx, crowdOf, esc } from '../main.js';
 import { buildBeams, buildOutlines, castRay, rayBegin, rayEnd } from './beams.js';
 import { CMAX, CUNI, contentAttrs, contentUniforms, paint } from './content.js';
+import { V, aspectVal, lensPos, personBase, projBasis } from './geometry.js';
 import { BVH, bvhTrace } from './model.js';
 import { personH } from './objects.js';
+import { fmtLen, lensOf, lensRange, modelOf } from '../state/bound.js';
+import { PT } from '../state/plan.js';
 import { CSLOT, S, quads, setCEXPN, setCSLOT, surfaces } from '../state/live.js';
+import { esc } from '../ui/dom.js';
+import { crowdOf } from '../ui/panels/crowds.js';
+import { contentPx } from '../ui/panels/options.js';
 /* ============================== LIGHT COMPUTATION ============================== */
 export let PJ=[],stats={scr:{},proj:{},warn:[]};
 export function prep(){

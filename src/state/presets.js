@@ -1,11 +1,12 @@
 // The example plans in the Load example menu. preset(name) replaces the live plan.
 import { D2R, PI, clamp } from '../core/units.js';
+import { prep } from '../scene/compute.js';
 import { V, chordHOf, chordOf, lensPos, screenWorld, thG } from '../scene/geometry.js';
 import { lensRange, modelOf } from './bound.js';
 import { COLORS, freshState, newPerson, newProjector, newScreen, thDefaults } from './plan.js';
-import { fillSeats, placeBand } from '../main.js';
-import { prep } from '../scene/compute.js';
 import { S, setS } from './live.js';
+import { placeBand } from '../ui/panels/people.js';
+import { fillSeats } from '../ui/panels/venue.js';
 /* ============================== PRESETS ============================== */
 export function aimAt(p,pt){const L=lensPos(p);const d=pt.clone().sub(L);p.yaw=+(Math.atan2(-d.x,-d.z)/D2R).toFixed(2);p.pitch=+(Math.atan2(d.y,Math.hypot(d.x,d.z))/D2R).toFixed(2);}
 export function zoomForWidth(p,width,dist){const m=modelOf(p);const [a,b]=lensRange(p);const tr=dist/width;p.zoom=b>a?clamp((tr-a)/(b-a),0,1):0;}

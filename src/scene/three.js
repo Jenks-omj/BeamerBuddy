@@ -1,6 +1,7 @@
 // The three.js renderer, scene, cameras and orbit controls.
-import { $, dirty } from '../main.js';
 import { camera, setCamera } from '../state/live.js';
+import { $ } from '../ui/dom.js';
+import { dirty } from '../ui/loop.js';
 export let view,labelsEl,renderer,scene,PCAM,OCAM,controls,dl,G;
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initThree(){

@@ -1,13 +1,16 @@
 // Imported venue models (SketchUp .dae, .obj, .stl, .glb): reading, scaling, the ray-tracing index (BVH) and the floor height-field.
 import { D2R, PI, clamp } from '../core/units.js';
 import { V } from './geometry.js';
+import { applyLook } from './look.js';
 import { makeSurface } from './surfaces.js';
 import { G, TC } from './three.js';
 import { modelDefaults } from '../state/plan.js';
 import { idbPut, save } from '../state/storage.js';
-import { changed, chk, el, fld, num, openModal, panel, render, sec, sel, setCam, toast, updateReadouts } from '../main.js';
-import { applyLook } from './look.js';
 import { MODELMSG, S, setMODELMSG, surfaces } from '../state/live.js';
+import { setCam } from '../ui/camera.js';
+import { el, openModal, toast } from '../ui/dom.js';
+import { changed, chk, fld, num, panel, render, sec, sel } from '../ui/panel.js';
+import { updateReadouts } from '../ui/readouts.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initModel(){
 /* ============================== IMPORTED MODEL (SketchUp export: .dae / .obj / .stl / .glb) ============================== */

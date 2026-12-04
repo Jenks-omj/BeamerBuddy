@@ -1,16 +1,18 @@
 // Export to SketchUp: a COLLADA .dae (Z up, metres) lined up with the imported model, with the heatmap as a texture.
 import { picEdge } from '../core/keystone.js';
 import { D2R, clamp } from '../core/units.js';
-import { V, arcOf, arcVOf } from '../scene/geometry.js';
-import { G } from '../scene/three.js';
-import { modelOf } from '../state/bound.js';
 import { downloadBlob, makeZip } from './zip.js';
-import { $, btn, dirty, el, openModal, toast } from '../main.js';
 import { castRay, rayBegin, rayEnd } from '../scene/beams.js';
 import { PJ, personLabel } from '../scene/compute.js';
+import { V, arcOf, arcVOf } from '../scene/geometry.js';
 import { MODELGEO } from '../scene/model.js';
 import { buildObjects } from '../scene/objects.js';
+import { G } from '../scene/three.js';
+import { modelOf } from '../state/bound.js';
 import { S, surfaces } from '../state/live.js';
+import { $, el, openModal, toast } from '../ui/dom.js';
+import { dirty } from '../ui/loop.js';
+import { btn } from '../ui/panel.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initCollada(){
 $('#skpBtn').addEventListener('click',()=>openModal('Export to SketchUp',b=>{

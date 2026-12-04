@@ -1,0 +1,49 @@
+// The side panel: tabs, render(), selection, and the form builders every panel uses (fld, num, sel, chk, sec, btn).
+import { rebuildModel } from '../scene/model.js';
+import { fromD, toD } from '../state/bound.js';
+import { save, saveTab } from '../state/storage.js';
+import { S, setTabValue, tab } from '../state/live.js';
+import { $, el } from './dom.js';
+import { HELP_BY_LABEL, help } from './help.js';
+import { dirty } from './loop.js';
+import { renderCatalog } from './panels/catalog.js';
+import { renderPpl } from './panels/crowds.js';
+import { renderProj } from './panels/projectors.js';
+import { renderReport } from './panels/report.js';
+import { renderScr } from './panels/screens.js';
+import { renderVenue } from './panels/venue.js';
+import { updateReadouts } from './readouts.js';
+export let panel;
+/* runs where this section ran before, in start-up order (called from main.js) */
+export function initPanel(){
+/* ============================== UI: FORM BUILDERS ============================== */
+
+panel=$('#panel');
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.t)));
+}
+export function changed(kind){
+  if(kind==='look'){dirty.color=true;save();return;}
+  if(kind==='model'){rebuildModel();kind='surf';}
+  if(kind==='surf'){dirty.surf=true;}
+  if(kind==='obj'||kind==='surf'){dirty.objs=true;}
+  dirty.compute=true;save();
+}
+export function fld(label,input,opts={}){const w=el('label','fld'+(opts.wide?' wide':''));const s=el('span');s.textContent=label;
+  const hk=opts.help||(HELP_BY_LABEL.find(([re])=>re.test(label))||[])[1];if(hk){const t=el('i','fldt');t.append(...s.childNodes,help(hk));s.append(t);}if(opts.ro){const em=el('em');em.dataset.ro=opts.ro;s.append(em);}w.append(s,input);return w;}
+export function num(obj,key,{kind='len',step,min,max,id,on='obj',after,onClamp}={}){
+  const i=el('input');i.type='number';i.id=id||('f-'+(obj.id||'g')+'-'+key);
+  const toV=v=>kind==='len'?+toD(v).toFixed(3):v;const fromV=v=>kind==='len'?fromD(v):v;
+  i.value=toV(obj[key]);i.step=step!=null?step:(kind==='len'?(S.units==='ft'?.5:.1):1);if(min!=null)i.min=kind==='len'?toD(min):min;if(max!=null)i.max=kind==='len'?toD(max):max;
+  i.addEventListener('input',()=>{const v=parseFloat(i.value);if(!isFinite(v))return;let mv=fromV(v);const raw=mv;if(min!=null)mv=Math.max(min,mv);if(max!=null)mv=Math.min(max,mv);obj[key]=mv;if(mv!==raw&&onClamp)onClamp();after&&after();changed(on);});
+  i.addEventListener('change',()=>{i.value=toV(obj[key]);});/* show the clamped value once editing ends */
+  return i;
+}
+export function sel(obj,key,options,{id,on='obj',after}={}){const s=el('select');s.id=id||('f-'+(obj.id||'g')+'-'+key);
+  for(const o of options){if(o.group){const og=el('optgroup');og.label=o.group;o.items.forEach(it=>{const op=el('option');op.value=it[0];op.textContent=it[1];og.append(op);});s.append(og);}else{const op=el('option');op.value=o[0];op.textContent=o[1];s.append(op);}}
+  s.value=obj[key];s.addEventListener('change',()=>{const v=s.value;obj[key]=isNaN(+v)||v===''||typeof obj[key]==='string'?v:+v;after&&after();changed(on);});return s;}
+export function chk(obj,key,label,{on='obj',after}={}){const l=el('label','check');const i=el('input');i.type='checkbox';i.id='f-'+(obj.id||'g')+'-'+key;i.checked=!!obj[key];i.addEventListener('change',()=>{obj[key]=i.checked;after&&after();changed(on);});l.append(i,document.createTextNode(label));return l;}
+export function sec(title,actions){const s=el('div','sec');const h=el('h3');h.append(document.createTextNode(title));if(actions){const r=el('div','row');actions.forEach(a=>r.append(a));h.append(r);}s.append(h);return s;}
+export function btn(t,fn,cls='btn sm'){const b=el('button',cls);b.type='button';b.textContent=t;b.addEventListener('click',fn);return b;}
+export function select(kind,id){S.sel=id?{kind,id}:null;dirty.objs=true;const t={proj:'proj',scr:'scr',ppl:'ppl',rsr:'ppl'}[kind];if(t&&tab!==t)setTab(t);else render();}
+export function setTab(t){setTabValue(t);document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t?'true':'false'));render();saveTab(t);}
+export function render(){panel.innerHTML='';({venue:renderVenue,proj:renderProj,scr:renderScr,ppl:renderPpl,rep:renderReport,cat:renderCatalog})[tab]();updateReadouts();}

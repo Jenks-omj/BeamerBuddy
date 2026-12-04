@@ -4,8 +4,9 @@ import { V, arcOf, arcVOf, groundY, lensPos, personBase, riserMatrix, screenMatr
 import { disposeGroup } from './surfaces.js';
 import { G, TC } from './three.js';
 import { PT } from '../state/plan.js';
-import { buildGuides, projBody } from '../main.js';
 import { S, pickables, setPickables } from '../state/live.js';
+import { projBody } from '../ui/dimensions.js';
+import { buildGuides } from '../ui/guides.js';
 /* ---------- objects (projectors, people) ---------- */
 export function buildObjects(){
   disposeGroup(G.objs);setPickables(pickables.filter(m=>m.userData.surfKey));buildGuides();
