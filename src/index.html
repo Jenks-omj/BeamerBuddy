@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>BeamerBuddy</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+<!--STYLES-->
+</style>
+</head>
+<body>
+
+
+<div id="app">
+  <header>
+    <div class="brand"><i aria-hidden="true"></i>BeamerBuddy <small>projection planner</small></div>
+    <div class="tb">
+      <input id="sceneName" type="text" aria-label="Plan name" style="width:190px">
+      <div class="seg" id="unitsSeg" role="group" aria-label="Length units"><button data-v="m">m</button><button data-v="ft">ft</button></div>
+      <label class="row"><span class="lbl">Show</span>
+        <select id="viewMode" aria-label="Surface display">
+          <option value="lum">Brightness heatmap</option>
+          <option value="real">Realistic glow</option>
+          <option value="overlap">Overlap / blend zones</option>
+          <option value="source">Which projector</option>
+          <option value="edges">Image edges (coverage)</option>
+          <option value="content">Content preview (images)</option>
+        </select></label>
+      <select id="lumUnit" aria-label="Brightness unit">
+        <option value="nits">nits (cd/m²)</option>
+        <option value="fl">foot-lamberts</option>
+        <option value="lux">lux on surface</option>
+      </select>
+      <select id="presetSel" aria-label="Example plans">
+        <option value="">Load example…</option>
+        <option value="basic">Basic gallery (default)</option>
+        <option value="gallery">Gallery: blended wall + floor</option>
+        <option value="field">Outdoor sloped field</option>
+        <option value="round">360° immersive room</option>
+        <option value="concert">Band in front of a projection wall</option>
+        <option value="theatre">Proscenium theatre with balcony</option>
+        <option value="curve">Curved screen, 2.39:1</option>
+      </select>
+      <button class="btn pri" id="wizBtn" title="Answer a few plain questions and get a working mockup with a projector picked for you">Start here</button>
+      <button class="btn" id="fileBtn">Save / load</button>
+      <button class="btn" id="sheetBtn" title="A printable page for a curator, venue or funder">Proposal sheet</button>
+      <button class="btn" id="skpBtn">Export to SketchUp</button>
+      <button class="btn" id="resetBtn">Reset</button>
+    </div>
+  </header>
+  <main>
+    <section id="view" aria-label="3D venue">
+      <div id="labels"></div>
+      <div class="hud"><div class="chip" id="hint">Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
+        <dt>Click + drag</dt><dd>From a wall or screen into the room; on the floor, measures from the nearest wall</dd>
+        <dt>Click, move, click</dt><dd>Same, without holding the button</dd>
+        <dt><kbd>0–9</kbd> <kbd>Enter</kbd></dt><dd>Type an exact distance while placing</dd>
+        <dt><kbd>V</kbd></dt><dd>Vertical line instead of a floor line</dd>
+        <dt>Click a label</dt><dd>Select that guide</dd>
+        <dt><kbd>Del</kbd> / <span style="color:var(--bad)">×</span></dt><dd>Delete the selected guide</dd>
+        <dt><kbd>Alt</kbd> + drag</dt><dd>Move objects without snapping</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Cancel; again to leave the tool</dd></dl></div>
+      <div class="chip" id="dimnote" hidden>Click an underlined number to type a distance</div></div>
+      <div class="viewbtns">
+        <div class="seg" id="dispSeg" role="group" aria-label="Surface display"><button data-v="lum">Luminance</button><button data-v="edges">Image edges</button><button data-v="content">Content</button></div>
+        <div class="seg" id="camSeg" role="group" aria-label="Camera"><button data-v="orbit">Orbit</button><button data-v="top">Top</button><button data-v="pov">Lens view</button></div>
+        <button class="btn sm" id="beamBtn" aria-pressed="true">Beams</button>
+        <button class="btn sm" id="measBtn" aria-pressed="false" title="Measure between any two points: click one, then another. Snaps to projector lenses, screen corners and edges, people, risers, walls and the floor. Measurements stay and follow the objects.">Measure</button>
+        <button class="btn sm" id="guideBtn" aria-pressed="false" title="Tape-measure guides: click a wall, screen or the floor and drag out a dotted floor line at a distance from the wall. Type a number while dragging for an exact distance, V for a vertical line, Esc to cancel.">Guide</button>
+        <button class="btn sm" id="fastBtn" aria-pressed="true" title="While the camera moves: render at lower resolution and hide beams, image-edge outlines, model edges, dimensions and labels. Full detail returns when the camera stops.">Fast orbit</button>
+        <div class="brk"></div>
+        <button class="btn sm" id="dimBtn" aria-pressed="true" title="Distances for the selected object: height, the nearest walls and its screen. Click a number to type an exact distance and the object moves there.">Dims</button>
+      </div>
+      <div id="shiftAlert" role="status" aria-live="polite" hidden></div>
+      <div id="legend"></div>
+    </section>
+    <aside>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" data-t="venue">Venue</button>
+        <button class="tab" role="tab" data-t="proj">Projectors</button>
+        <button class="tab" role="tab" data-t="scr">Screens</button>
+        <button class="tab" role="tab" data-t="ppl">People &amp; stage</button>
+        <button class="tab" role="tab" data-t="rep">Report</button>
+        <button class="tab" role="tab" data-t="cat">Catalog</button>
+      </div>
+      <div class="panel" id="panel"></div>
+    </aside>
+  </main>
+</div>
+<div class="modal" id="modal" hidden></div>
+<div id="sheet" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/TGALoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+<!--SCRIPT-->
+</script>
+
+</body>
+</html>

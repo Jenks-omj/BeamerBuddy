@@ -24,7 +24,7 @@ function cmp(x, y, path) {
   if (x !== y) diffs.push(`${path}: ${JSON.stringify(x)?.slice(0, 200)} → ${JSON.stringify(y)?.slice(0, 200)}`);
 }
 
-const files = readdirSync(a).filter((f) => f.endsWith('.json'));
+const files = readdirSync(a).filter((f) => f.endsWith('.json') && !f.startsWith('_'));
 if (!files.length) { console.error(`no snapshots in ${a}`); process.exit(2); }
 for (const f of files) {
   const nb = join(b, f);

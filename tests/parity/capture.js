@@ -98,6 +98,7 @@ export function startSuite(out) {
         try { window.__runLog.push(await runCase(c, q, out)); } catch (e) { window.__runLog.push(`${c}.${q} FAILED ${e.message}`); }
       }
     window.__runDone = true;
+    await fetch(`/parity-save/${out}/_runlog.json`, { method: 'POST', body: JSON.stringify(window.__runLog, null, 1) });
   })();
   return 'started';
 }

@@ -1,0 +1,18 @@
+{
+  "name": "beamerbuddy",
+  "private": true,
+  "description": "Browser-based 3D projection planner. Source in src/, built to one index.html.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "parity:baseline": "node scripts/parity-baseline.mjs",
+    "parity:serve": "node tests/parity/server.mjs",
+    "parity:compare": "node tests/parity/compare.mjs",
+    "build": "node scripts/build.mjs",
+    "build:debug": "node scripts/build.mjs --debug",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
