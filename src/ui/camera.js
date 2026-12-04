@@ -4,7 +4,7 @@ import { PJ, personLabel } from '../scene/compute.js';
 import { V, baseAt, groundY, personBase, screenWorld, siteDims, slope } from '../scene/geometry.js';
 import { MODELGEO } from '../scene/model.js';
 import { sweep } from '../core/collide.js';
-import { PROJ_CLR, dragPoints, startsInside, venueHit } from '../scene/collide.js';
+import { PROJ_CLR, SCR_CLR, dragPoints, startsInside, venueHit } from '../scene/collide.js';
 import { personH } from '../scene/objects.js';
 import { OCAM, PCAM, controls, fitCam, renderer, viewAspect } from '../scene/three.js';
 import { save } from '../state/storage.js';
@@ -223,7 +223,7 @@ export let drag = null;
 function moveTo(x, z) {
   const o = drag.obj,
     k = drag.pk.kind;
-  const hit = drag.walls && venueHit(k === 'proj' ? PROJ_CLR : S.mode === 'model' ? 0.01 : 0);
+  const hit = drag.walls && venueHit(k === 'proj' ? PROJ_CLR : SCR_CLR);
   if (hit) {
     const { y, pts } = dragPoints(o, k);
     const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);

@@ -9471,11 +9471,13 @@ textarea.notes {
 
   // src/scene/collide.js
   var PROJ_CLR = 0.3;
+  var SCR_CLR = 0.02;
   var HUGE = 1e9;
-  var HORIZ = [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
+  var HORIZ = null;
   var HINT = ` If that's intended (a booth or window), turn on "Can sit past walls".`;
   var UV = [0, 0.5, 1];
   var hasMesh = () => S.mode === "model" && !!(BVH && MODELGEO);
+  var noWalls = () => S.mode === "outdoor" || S.mode === "model" && !MODELGEO;
   function planBox() {
     const { W, L } = siteDims();
     return { x0: 0, x1: W, y0: -HUGE, y1: HUGE, z0: 0, z1: L };
@@ -9486,7 +9488,7 @@ textarea.notes {
     return Infinity;
   }
   function venueHit(clr) {
-    if (S.mode === "outdoor") return null;
+    if (noWalls()) return null;
     const box = boxHit(planBox(), clr);
     if (!hasMesh()) return box;
     return (a, b) => {
@@ -9500,6 +9502,7 @@ textarea.notes {
     };
   }
   function probes(o) {
+    HORIZ = HORIZ || [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
     return HORIZ.map((d) => {
       const h = bvhRay(o, d, 50);
       return h ? { hit: true, back: h.n.dot(d) > 0, t: h.distance } : { hit: false, back: false, t: Infinity };
@@ -9525,7 +9528,7 @@ textarea.notes {
     return insideMesh(kind === "proj" ? lensPos(obj) : screenPts(obj)[4]);
   }
   function wallWarning(obj, kind) {
-    if (obj.pastWalls || S.mode === "outdoor") return null;
+    if (obj.pastWalls || noWalls()) return null;
     const n = obj.name;
     if (kind === "proj") {
       const L = lensPos(obj);
@@ -14893,7 +14896,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var drag = null;
   function moveTo(x, z) {
     const o = drag.obj, k = drag.pk.kind;
-    const hit = drag.walls && venueHit(k === "proj" ? PROJ_CLR : S.mode === "model" ? 0.01 : 0);
+    const hit = drag.walls && venueHit(k === "proj" ? PROJ_CLR : SCR_CLR);
     if (hit) {
       const { y, pts } = dragPoints(o, k);
       const r = sweep({ x: o.x, y, z: o.z }, { x, y, z }, hit, pts);

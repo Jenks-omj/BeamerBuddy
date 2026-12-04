@@ -7,12 +7,17 @@ import { V, baseAt, lensPos, screenMatrix, screenWorld, siteDims, thG } from './
 import { BVH, MODELGEO, bvhRay, bvhTrace } from './model.js';
 
 export const PROJ_CLR = 0.3;
+/* screens sit flush, 2 cm off the wall so the lighting never sees them in the wall's own plane */
+export const SCR_CLR = 0.02;
 const HUGE = 1e9;
-const HORIZ = [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
+/* built on first use: geometry.js may still be loading when this module runs (circular imports) */
+let HORIZ = null;
 const HINT = ` If that's intended (a booth or window), turn on "Can sit past walls".`;
 const UV = [0, 0.5, 1];
 
 const hasMesh = () => S.mode === 'model' && !!(BVH && MODELGEO);
+/* outdoor has no walls; a model still loading has only placeholder bounds, so nothing collides or warns yet */
+const noWalls = () => S.mode === 'outdoor' || (S.mode === 'model' && !MODELGEO);
 /* the plan rectangle; height is left free (drags are level, and floors and ceilings get their own warnings) */
 function planBox() {
   const { W, L } = siteDims();
@@ -25,7 +30,7 @@ function ceilH() {
 }
 /* segment test against the venue keeping clr away from walls, or null where nothing collides (outdoor) */
 export function venueHit(clr) {
-  if (S.mode === 'outdoor') return null;
+  if (noWalls()) return null;
   const box = boxHit(planBox(), clr);
   if (!hasMesh()) return box;
   return (a, b) => {
@@ -43,6 +48,7 @@ export function venueHit(clr) {
 }
 /* four horizontal rays: does the spot sit inside a solid, or behind a wall's back face */
 function probes(o) {
+  HORIZ = HORIZ || [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
   return HORIZ.map((d) => {
     const h = bvhRay(o, d, 50);
     return h ? { hit: true, back: h.n.dot(d) > 0, t: h.distance } : { hit: false, back: false, t: Infinity };
@@ -74,7 +80,7 @@ export function startsInside(obj, kind) {
 }
 /* the warning for a typed (or loaded) spot in a wall, outside the room or past the floor or ceiling; null when fine */
 export function wallWarning(obj, kind) {
-  if (obj.pastWalls || S.mode === 'outdoor') return null;
+  if (obj.pastWalls || noWalls()) return null;
   const n = obj.name;
   if (kind === 'proj') {
     const L = lensPos(obj);
