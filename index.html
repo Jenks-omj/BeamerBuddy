@@ -11645,6 +11645,7 @@ textarea.notes {
     if (o.allowMove) {
       const m = nearestSpot(input, o, true) || nearestSpot(input, o, false);
       if (m) return m;
+      return { kind: "none", reason: "space" };
     }
     return { kind: "none", reason: r.reason };
   }
@@ -11702,10 +11703,21 @@ textarea.notes {
     if (input.L.clone().sub(input.c).dot(nh) < 0) nh.negate();
     const yaw = Math.atan2(nh.x, nh.z) / D2R, pitch = 0;
     const Wc = input.kw / tr, Hc = input.kh / tr, cy = shiftV / 100 / (tr * input.asp);
-    const D = Math.max(input.sw / Wc, input.sh / Hc);
     const Bs = basisOf(yaw, pitch, input.roll);
-    const L = input.c.clone().addScaledVector(nh, D).addScaledVector(Bs.u, -cy * D);
-    const ideal = { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
+    const at = (D2) => input.c.clone().addScaledVector(nh, D2).addScaledVector(Bs.u, -cy * D2);
+    let D = Math.max(input.sw / Wc, input.sh / Hc), fit = null;
+    const still = { ...input, shiftH: 0, shiftV };
+    for (let i = 0; i < 12; i++) {
+      const r = fitInPlace(still, { L: at(D), yaw, pitch, roll: input.roll });
+      if (r.ok) {
+        fit = r;
+        if (Math.abs(r.tr - tr) < 1e-6) break;
+        D *= tr / r.tr;
+      } else D *= r.reason === "throw" ? 1.1 : 1;
+      if (!r.ok && r.reason !== "throw") break;
+    }
+    const L = at(D);
+    const ideal = fit ? { L, yaw, pitch, zoom: fit.zoom, shiftH: fit.shiftH, shiftV: fit.shiftV, faceUp: false, inside: true } : { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
     if (inVenue(input, L)) return ideal;
     const from = { ...input, L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV };
     const o = { allowMove: true, ignoreMaxOff: false };
@@ -11776,23 +11788,7 @@ textarea.notes {
       }
     const n = screenWorld(s, 0.5, 0.5, M).n;
     g.push(r(n.x), r(n.y), r(n.z));
-    const k = p.lock;
-    return [
-      g.join(","),
-      p.model,
-      p.lens,
-      p.content,
-      p.roll,
-      p.cMin,
-      p.cMax,
-      p.cRw,
-      p.cRh,
-      k.tilt,
-      k.tiltDeg,
-      k.pan,
-      k.panDeg,
-      k.maxOff
-    ].join("|");
+    return [g.join(","), p.model, p.lens, p.content, p.roll, p.cMin, p.cMax, p.cRw, p.cRh].join("|");
   }
   var r2 = (x) => +x.toFixed(2);
   var r3 = (x) => +x.toFixed(3);
@@ -11908,7 +11904,21 @@ textarea.notes {
     const s = screenOf(p);
     unlock(p, `Unlocked from ${s ? s.name : "its screen"}. The projector stays where you put it.`);
   }
+  function refollow(p) {
+    if (p.lock) SIG.set(p.id, "#settings");
+  }
+  var lastGeo = null;
+  var lastHF = null;
   function runFollows() {
+    if (!S.projectors.some((p) => p.lock)) return;
+    if (S.mode === "model") {
+      if (!MODELGEO) return;
+      if (MODELGEO !== lastGeo || HF !== lastHF) {
+        lastGeo = MODELGEO;
+        lastHF = HF;
+        SIG.clear();
+      }
+    }
     let any = false;
     for (const p of S.projectors) {
       if (!p.lock) continue;
@@ -12073,7 +12083,10 @@ textarea.notes {
         );
       }
       setRO("pshift", shiftMeter(p));
-      setRO("plock", esc(lockNote(p)));
+      const ln = esc(lockNote(p));
+      document.querySelectorAll('[data-ro="plock"]').forEach((e) => {
+        if (e.innerHTML !== ln) e.innerHTML = ln;
+      });
       setRO("pverdict", projVerdict(p));
       const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(" " + p.name + " ")));
       setRO("pwarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
@@ -13745,6 +13758,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         return;
       }
       const k = p.lock;
+      const onCommit = (i) => {
+        i.addEventListener("change", () => {
+          refollow(p);
+          changed("obj");
+        });
+        return i;
+      };
       const head = el("p", "row", `<span>Locked to <b>${esc(s2.name)}</b></span>`);
       head.append(
         btn("Unlock", () => {
@@ -13769,8 +13789,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         sl.value = k[key];
         sl.addEventListener("change", () => {
           k[key] = sl.value;
-          if (sl.value === "hold") k[degKey] = p[poseKey];
-          if (sl.value === "deg") p[poseKey] = k[degKey];
+          if (sl.value !== "free") k[degKey] = p[poseKey];
+          refollow(p);
           changed("obj");
           render();
         });
@@ -13779,14 +13799,16 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
           out2.push(
             fld(
               `${label} angle °`,
-              num(k, degKey, {
-                kind: "n",
-                step: 0.5,
-                min: -lim,
-                max: lim,
-                id: `f-${p.id}-${degKey}`,
-                after: () => p[poseKey] = k[degKey]
-              })
+              onCommit(
+                num(k, degKey, {
+                  kind: "n",
+                  step: 0.5,
+                  min: -lim,
+                  max: lim,
+                  id: `f-${p.id}-${degKey}`,
+                  after: () => p[poseKey] = k[degKey]
+                })
+              )
             )
           );
         return out2;
@@ -13804,7 +13826,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         g4,
         fld(
           "Move instead of tilting or panning past (° off-square)",
-          num(k, "maxOff", { kind: "n", step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` }),
+          onCommit(num(k, "maxOff", { kind: "n", step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` })),
           { wide: true }
         ),
         note,

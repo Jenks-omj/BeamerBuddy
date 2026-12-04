@@ -171,7 +171,11 @@ export function updateReadouts() {
       );
     }
     setRO('pshift', shiftMeter(p));
-    setRO('plock', esc(lockNote(p)));
+    /* only when it changes: the note is a live region, and rewriting it re-announces it to screen readers */
+    const ln = esc(lockNote(p));
+    document.querySelectorAll('[data-ro="plock"]').forEach((e) => {
+      if (e.innerHTML !== ln) e.innerHTML = ln;
+    });
     setRO('pverdict', projVerdict(p));
     const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(' ' + p.name + ' ')));
     setRO('pwarn', ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(''));

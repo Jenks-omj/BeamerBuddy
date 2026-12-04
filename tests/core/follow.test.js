@@ -20,7 +20,8 @@ function inp(o = {}) {
     for (const w of [0, 0.5, 1]) {
       if (o.faceUp) pts.push(v(cx + (u - 0.5) * W, 0, cz - (w - 0.5) * H));
       else {
-        const bow = o.curved && (u === 0.5) !== (w === 0.5) ? -0.3 : 0;
+        const bow =
+          o.curved && (u === 0.5) !== (w === 0.5) ? -0.3 : o.concave && u === 0.5 ? -o.concave : 0;
         pts.push(v(cx + (u - 0.5) * W, cy + (w - 0.5) * H, cz + bow));
       }
     }
@@ -35,7 +36,7 @@ function inp(o = {}) {
     kh: 1 / 1.6,
     ss,
     pts,
-    c: o.faceUp ? v(cx, 0, cz) : v(cx, cy, cz),
+    c: o.faceUp ? v(cx, 0, cz) : v(cx, cy, cz - (o.concave || 0)),
     sw: W,
     sh: H,
     n,
@@ -184,7 +185,7 @@ test('placeFor: level, square, middle zoom, at the fill distance for tr 1.6', ()
   const P = placeFor(inp());
   assert.equal(P.pitch, 0);
   assert.equal(P.yaw, 0);
-  assert.equal(P.zoom, 0.5);
+  assert.ok(Math.abs(P.zoom - 0.5) < 1e-9);
   assert.ok(Math.abs(P.L.z - 6.4) < 1e-6); // 1.6 × 4 m
   assert.ok(Math.abs(P.L.x - 5) < 1e-6 && Math.abs(P.L.y - 2) < 1e-6);
 });
@@ -209,4 +210,16 @@ test('placeFor stays inside the venue: nearest working spot when the ideal one i
   assert.ok(P.L.z <= 6 + 1e-9);
   assert.equal(P.inside, false);
   assert.ok(allCovered(I, P));
+});
+
+test('placeFor fills a concave screen: its nearer edges are covered too', () => {
+  const I = inp({ concave: 0.8 }); // the middle column sits 0.8 m deeper than the side edges
+  const P = placeFor(I);
+  assert.ok(allCovered(I, P));
+});
+
+test('no spot in the venue works: the reason is space, not the lens', () => {
+  const r = follow(inp({ dz: -40, bounds: { x0: 0, x1: 10, z0: 0, z1: 9 } }));
+  assert.equal(r.kind, 'none');
+  assert.equal(r.reason, 'space');
 });

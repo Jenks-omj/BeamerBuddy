@@ -28,7 +28,7 @@ import { MOUNTS, applyAutoMount, mountOK, mountOf, setMount } from '../mounting.
 import { btn, changed, chk, fld, num, panel, render, sec, sel, select } from '../panel.js';
 import { costIn } from './options.js';
 import { flashShift } from '../readouts.js';
-import { lockHere, lockScreen, placeAndLock, unlock, unlockMoved } from '../lock.js';
+import { lockHere, lockScreen, placeAndLock, refollow, unlock, unlockMoved } from '../lock.js';
 /* ---------- Projectors ---------- */
 export function modelOptions() {
   const groups = {};
@@ -491,6 +491,14 @@ export function renderProj() {
       return;
     }
     const k = p.lock;
+    /* lock settings take effect when committed (Enter or leaving the field), not on every keystroke */
+    const onCommit = (i) => {
+      i.addEventListener('change', () => {
+        refollow(p);
+        changed('obj');
+      });
+      return i;
+    };
     const head = el('p', 'row', `<span>Locked to <b>${esc(s.name)}</b></span>`);
     head.append(
       btn('Unlock', () => {
@@ -515,8 +523,9 @@ export function renderProj() {
       sl.value = k[key];
       sl.addEventListener('change', () => {
         k[key] = sl.value;
-        if (sl.value === 'hold') k[degKey] = p[poseKey];
-        if (sl.value === 'deg') p[poseKey] = k[degKey];
+        /* both start from where the projector points now, so choosing one never swings it to an old angle */
+        if (sl.value !== 'free') k[degKey] = p[poseKey];
+        refollow(p);
         changed('obj');
         render();
       });
@@ -525,14 +534,16 @@ export function renderProj() {
         out.push(
           fld(
             `${label} angle °`,
-            num(k, degKey, {
-              kind: 'n',
-              step: 0.5,
-              min: -lim,
-              max: lim,
-              id: `f-${p.id}-${degKey}`,
-              after: () => (p[poseKey] = k[degKey]),
-            }),
+            onCommit(
+              num(k, degKey, {
+                kind: 'n',
+                step: 0.5,
+                min: -lim,
+                max: lim,
+                id: `f-${p.id}-${degKey}`,
+                after: () => (p[poseKey] = k[degKey]),
+              }),
+            ),
           ),
         );
       return out;
@@ -550,7 +561,7 @@ export function renderProj() {
       g,
       fld(
         'Move instead of tilting or panning past (° off-square)',
-        num(k, 'maxOff', { kind: 'n', step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` }),
+        onCommit(num(k, 'maxOff', { kind: 'n', step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` })),
         { wide: true },
       ),
       note,

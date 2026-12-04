@@ -6,6 +6,7 @@ import { shiftSpec } from '../core/catalog/shift.js';
 import { follow, placeFor, reasonText } from '../core/follow.js';
 import { v3 } from '../core/vec3.js';
 import { prep } from '../scene/compute.js';
+import { HF, MODELGEO } from '../scene/model.js';
 import { baseAt, chordHOf, chordOf, lensPos, screenMatrix, screenWorld, siteDims, thG } from '../scene/geometry.js';
 import { fmtLen, lensOf, modelOf, toD } from '../state/bound.js';
 import { save } from '../state/storage.js';
@@ -60,7 +61,8 @@ export function lockInput(p, s) {
     bounds: { x0: 0, x1: W, z0: 0, z1: L },
   };
 }
-/* the screen's shape and place, the projector's own spec and the lock settings: a change to any of these re-runs it */
+/* the screen's shape and place and the projector's own spec: a change to any of these re-runs it. Lock settings re-run
+   it through refollow() once committed, so typing "25" doesn't follow at "2" on the way */
 function sigOf(p, s) {
   const M = screenMatrix(s),
     r = (x) => Math.round(x * 1e4);
@@ -72,23 +74,7 @@ function sigOf(p, s) {
     }
   const n = screenWorld(s, 0.5, 0.5, M).n;
   g.push(r(n.x), r(n.y), r(n.z));
-  const k = p.lock;
-  return [
-    g.join(','),
-    p.model,
-    p.lens,
-    p.content,
-    p.roll,
-    p.cMin,
-    p.cMax,
-    p.cRw,
-    p.cRh,
-    k.tilt,
-    k.tiltDeg,
-    k.pan,
-    k.panDeg,
-    k.maxOff,
-  ].join('|');
+  return [g.join(','), p.model, p.lens, p.content, p.roll, p.cMin, p.cMax, p.cRw, p.cRh].join('|');
 }
 const r2 = (x) => +x.toFixed(2),
   r3 = (x) => +x.toFixed(3);
@@ -218,8 +204,25 @@ export function unlockMoved(p) {
   const s = screenOf(p);
   unlock(p, `Unlocked from ${s ? s.name : 'its screen'}. The projector stays where you put it.`);
 }
+/* the lock settings changed (committed, not mid-typing): refollow on the next frame */
+export function refollow(p) {
+  if (p.lock) SIG.set(p.id, '#settings');
+}
+let lastGeo = null,
+  lastHF = null;
 /* from the redraw loop: refollow every locked projector whose screen or own spec changed */
 export function runFollows() {
+  if (!S.projectors.some((p) => p.lock)) return;
+  /* a model venue still loading has a flat stand-in floor and placeholder bounds: wait, and when its geometry arrives
+     forget what was followed, so the real floor doesn't count as the screen moving */
+  if (S.mode === 'model') {
+    if (!MODELGEO) return;
+    if (MODELGEO !== lastGeo || HF !== lastHF) {
+      lastGeo = MODELGEO;
+      lastHF = HF;
+      SIG.clear();
+    }
+  }
   let any = false;
   for (const p of S.projectors) {
     if (!p.lock) continue;

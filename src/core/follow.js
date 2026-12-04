@@ -224,6 +224,7 @@ export function follow(input, opts = {}) {
   if (o.allowMove) {
     const m = nearestSpot(input, o, true) || nearestSpot(input, o, false);
     if (m) return m;
+    return { kind: 'none', reason: 'space' };
   }
   return { kind: 'none', reason: r.reason };
 }
@@ -297,13 +298,30 @@ export function placeFor(input) {
   const Wc = input.kw / tr,
     Hc = input.kh / tr,
     cy = shiftV / 100 / (tr * input.asp);
-  const D = Math.max(input.sw / Wc, input.sh / Hc);
   const Bs = basisOf(yaw, pitch, input.roll);
-  const L = input.c
-    .clone()
-    .addScaledVector(nh, D)
-    .addScaledVector(Bs.u, -cy * D);
-  const ideal = { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
+  const at = (D) =>
+    input.c
+      .clone()
+      .addScaledVector(nh, D)
+      .addScaledVector(Bs.u, -cy * D);
+  /* the chord sets a first distance; a curved screen's nearer edges need the picture checked on the real points, so
+     scale the distance until the exact fill sits at the middle of the zoom range */
+  let D = Math.max(input.sw / Wc, input.sh / Hc),
+    fit = null;
+  const still = { ...input, shiftH: 0, shiftV };
+  for (let i = 0; i < 12; i++) {
+    const r = fitInPlace(still, { L: at(D), yaw, pitch, roll: input.roll });
+    if (r.ok) {
+      fit = r;
+      if (Math.abs(r.tr - tr) < 1e-6) break;
+      D *= tr / r.tr;
+    } else D *= r.reason === 'throw' ? 1.1 : 1;
+    if (!r.ok && r.reason !== 'throw') break;
+  }
+  const L = at(D);
+  const ideal = fit
+    ? { L, yaw, pitch, zoom: fit.zoom, shiftH: fit.shiftH, shiftV: fit.shiftV, faceUp: false, inside: true }
+    : { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
   if (inVenue(input, L)) return ideal;
   /* past a wall, floor or ceiling: the nearest spot inside that fills it, starting from the ideal pose */
   const from = { ...input, L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV };
