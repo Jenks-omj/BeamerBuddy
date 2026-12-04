@@ -1,8 +1,9 @@
 // Sampled surface grids built from the scene: every point where brightness is worked out.
 import { D2R, clamp } from '../core/units.js';
-import { buildModelSurfaces, buildOccluders, buildTheatre } from '../main.js';
 import { V, arcOf, arcVOf, groundY, riserFaces, riserMatrix, screenMatrix, screenWorld, siteDims, slope } from './geometry.js';
 import { G, TC } from './three.js';
+import { buildModelSurfaces } from './model.js';
+import { buildOccluders, buildTheatre } from './venue.js';
 import { S, pickables, setPickables, setSurfaces, surfaces } from '../state/live.js';
 /* ---------- surfaces (sampled grids) ---------- */
 export function disposeGroup(g){g.traverse(o=>{if(o.geometry)o.geometry.dispose();const ms=[].concat(o.material||[],o.userData.mat0||[]);ms.forEach(m=>{if(!m.userData.shared)m.dispose();});});while(g.children.length)g.remove(g.children[0]);}

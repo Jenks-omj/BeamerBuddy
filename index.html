@@ -1167,221 +1167,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return `built-in warp / geometry correction${sp.v != null || sp.h != null ? `: vertical ${d(sp.v)}, horizontal ${d(sp.h)}` : ", no published angle limit"}${c}`;
   }
 
-  // src/core/occlusion.js
-  function buildCapsules(people, { PT: PT2, personH: personH2, personBase: personBase2 }) {
-    return people.map((h, i) => {
-      const t = PT2[h.type] || PT2.standing;
-      const H = personH2(h), r = t.r, g = personBase2(h);
-      const yw = (h.yaw || 0) * D2R, c = Math.cos(yw), s = Math.sin(yw);
-      const W = (lx, ly, lz) => [h.x + lx * c + lz * s, g + ly, h.z - lx * s + lz * c];
-      const parts = [[[h.x, g + r, h.z], [h.x, g + Math.max(H - r, r + 0.01), h.z], r]];
-      (t.props || []).forEach((p) => parts.push([W(p[0], p[1], p[2]), W(p[3], p[4], p[5]), p[6]]));
-      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
-      const P = parts.map(([a, b, rr]) => {
-        mnx = Math.min(mnx, a[0] - rr, b[0] - rr);
-        mxx = Math.max(mxx, a[0] + rr, b[0] + rr);
-        mny = Math.min(mny, a[1] - rr, b[1] - rr);
-        mxy = Math.max(mxy, a[1] + rr, b[1] + rr);
-        mnz = Math.min(mnz, a[2] - rr, b[2] - rr);
-        mxz = Math.max(mxz, a[2] + rr, b[2] + rr);
-        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
-        const e = Math.max(ex * ex + ey * ey + ez * ez, 1e-6);
-        return { ax: a[0], ay: a[1], az: a[2], ex, ey, ez, e, r2: rr * rr };
-      });
-      return { i, parts: P, box: [mnx, mny, mnz, mxx, mxy, mxz] };
-    });
-  }
-  function blockedByQuads(quads2, Lx, Ly, Lz, dx, dy, dz, owner) {
-    for (let i = 0; i < quads2.length; i++) {
-      const q = quads2[i];
-      if (q.owner === owner) continue;
-      const den = q.nx * dx + q.ny * dy + q.nz * dz;
-      if (den > -1e-12 && den < 1e-12) continue;
-      const t = (q.nx * (q.ox - Lx) + q.ny * (q.oy - Ly) + q.nz * (q.oz - Lz)) / den;
-      if (t <= 1e-4 || t >= 0.999) continue;
-      const wx = Lx + t * dx - q.ox, wy = Ly + t * dy - q.oy, wz = Lz + t * dz - q.oz;
-      const u = (wx * q.ax + wy * q.ay + wz * q.az) / q.aa;
-      if (u < 0 || u > 1) continue;
-      const v = (wx * q.bx + wy * q.by + wz * q.bz) / q.bb;
-      if (v < 0 || v > 1) continue;
-      return true;
-    }
-    return false;
-  }
-  function segSeg(Lx, Ly, Lz, dx, dy, dz, c) {
-    const rx = Lx - c.ax, ry = Ly - c.ay, rz = Lz - c.az;
-    const a = dx * dx + dy * dy + dz * dz, e = c.e, f = c.ex * rx + c.ey * ry + c.ez * rz, cc = dx * rx + dy * ry + dz * rz, b = dx * c.ex + dy * c.ey + dz * c.ez;
-    const den = a * e - b * b;
-    let s = den > 1e-12 ? clamp((b * f - cc * e) / den, 0, 1) : 0;
-    let t = (b * s + f) / e;
-    if (t < 0) {
-      t = 0;
-      s = clamp(-cc / a, 0, 1);
-    } else if (t > 1) {
-      t = 1;
-      s = clamp((b - cc) / a, 0, 1);
-    }
-    if (s > 0.995) return false;
-    const px = Lx + dx * s - (c.ax + c.ex * t), py = Ly + dy * s - (c.ay + c.ey * t), pz = Lz + dz * s - (c.az + c.ez * t);
-    return px * px + py * py + pz * pz < c.r2;
-  }
-  function segBox(Lx, Ly, Lz, dx, dy, dz, b) {
-    let t0 = 0, t1 = 1;
-    const o = [Lx, Ly, Lz], d = [dx, dy, dz];
-    for (let k = 0; k < 3; k++) {
-      if (Math.abs(d[k]) < 1e-12) {
-        if (o[k] < b[k] || o[k] > b[k + 3]) return false;
-      } else {
-        let ta = (b[k] - o[k]) / d[k], tb = (b[k + 3] - o[k]) / d[k];
-        if (ta > tb) {
-          const x = ta;
-          ta = tb;
-          tb = x;
-        }
-        t0 = Math.max(t0, ta);
-        t1 = Math.min(t1, tb);
-        if (t0 > t1) return false;
-      }
-    }
-    return true;
-  }
-  function segCap(Lx, Ly, Lz, dx, dy, dz, c) {
-    if (!segBox(Lx, Ly, Lz, dx, dy, dz, c.box)) return false;
-    for (const p of c.parts) if (segSeg(Lx, Ly, Lz, dx, dy, dz, p)) return true;
-    return false;
-  }
-
-  // src/core/light.js
-  function illuminate(surfaces2, PJ2, occ, opts, onSurfaceDone) {
-    const { quads: quads2, caps, bvhTrace: bvhTrace2 } = occ, { target, peopleCount, slotOf, contentView } = opts;
-    const nP = PJ2.length;
-    const pAcc = PJ2.map(() => ({}));
-    const shadowBy = {};
-    for (const sf of surfaces2) {
-      const P = sf.P, Nn = sf.N3, E = sf.E, cnt = sf.cnt, src = sf.src, sh = sf.sh;
-      const isScr = sf.kind === "screen";
-      if (contentView) {
-        if (!sf.W0) {
-          sf.W0 = new Float32Array(sf.N * 4);
-          sf.W1 = new Float32Array(sf.N * 4);
-        } else {
-          sf.W0.fill(0);
-          sf.W1.fill(0);
-        }
-      }
-      const wg = sf.gain / PI / Math.max(1, target);
-      const acc = PJ2.map(() => ({ sum: 0, n: 0 }));
-      const shp = isScr ? shadowBy[sf.key] = new Uint32Array(peopleCount) : null;
-      for (let i = 0; i < sf.N; i++) {
-        const px = P[i * 3], py = P[i * 3 + 1], pz = P[i * 3 + 2], nx = Nn[i * 3], ny = Nn[i * 3 + 1], nz = Nn[i * 3 + 2];
-        let e = 0, c = 0, best = -1, bestE = 0, s = 0;
-        for (let k = 0; k < nP; k++) {
-          const q = PJ2[k];
-          if (!q.on) continue;
-          const dx = px - q.L.x, dy = py - q.L.y, dz = pz - q.L.z;
-          const z = dx * q.f.x + dy * q.f.y + dz * q.f.z;
-          if (z < 1e-3) continue;
-          const xn = (dx * q.r.x + dy * q.r.y + dz * q.r.z) / z - q.cx, yn = (dx * q.u.x + dy * q.u.y + dz * q.u.z) / z - q.cy;
-          const hw = q.Wc / 2, hh = q.Hc / 2;
-          let out = xn < -hw || xn > hw || yn < -hh || yn > hh;
-          const sl = slotOf[k];
-          if (q.H && !out) {
-            const H = q.H, w = H[6] * xn + H[7] * yn + H[8], X = (H[0] * xn + H[1] * yn + H[2]) / w, Y = (H[3] * xn + H[4] * yn + H[5]) / w;
-            out = !(w > 0) || X < -hw || X > hw || Y < -hh || Y > hh;
-          }
-          if (out && (sl < 0 || Math.abs(xn) > hw * 1.25 || Math.abs(yn) > hh * 1.25)) continue;
-          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          let ci = -(dx * nx + dy * ny + dz * nz) / dist;
-          if (ci <= 0) {
-            if (sf.rear) ci = -ci;
-            else continue;
-          }
-          if (quads2.length && blockedByQuads(quads2, q.L.x, q.L.y, q.L.z, dx, dy, dz, sf.owner)) continue;
-          if (bvhTrace2 && bvhTrace2(q.L.x, q.L.y, q.L.z, dx, dy, dz, 1e-3, 1 - 0.02 / dist, true)) continue;
-          let hit = -1;
-          for (let j = 0; j < caps.length; j++) {
-            if (segCap(q.L.x, q.L.y, q.L.z, dx, dy, dz, caps[j])) {
-              hit = j;
-              break;
-            }
-          }
-          if (hit >= 0) {
-            if (!out) {
-              s = 1;
-              if (shp) shp[hit]++;
-            }
-            continue;
-          }
-          const ca = z / dist;
-          const rr = 0.5 * (xn / hw) * (xn / hw) + 0.5 * (yn / hh) * (yn / hh);
-          const vig = (1 - (1 - q.un) * rr) * q.vn;
-          const ek = q.sigma * ci / (ca * z * z) * vig;
-          if (sl >= 0) (sl < 4 ? sf.W0 : sf.W1)[i * 4 + (sl & 3)] = ek * wg;
-          if (out) continue;
-          e += ek;
-          c++;
-          if (ek > bestE) {
-            bestE = ek;
-            best = k;
-          }
-          acc[k].sum += ek;
-          acc[k].n++;
-        }
-        E[i] = e;
-        cnt[i] = c;
-        src[i] = best;
-        sh[i] = s;
-      }
-      PJ2.forEach((q, k) => {
-        pAcc[k][sf.key] = acc[k];
-      });
-      if (onSurfaceDone) onSurfaceDone(sf);
-    }
-    return { pAcc, shadowBy };
-  }
-  function screenStats(sf, amb, shadowBy) {
-    let cov = 0, sum = 0, mn = Infinity, mx = 0, ov = 0, shd = 0;
-    const g = sf.gain / PI;
-    for (let i = 0; i < sf.N; i++) {
-      if (sf.cnt[i] > 0) {
-        cov++;
-        const Lv = sf.E[i] * g;
-        sum += Lv;
-        if (Lv < mn) mn = Lv;
-        if (Lv > mx) mx = Lv;
-        if (sf.cnt[i] > 1) ov++;
-      }
-      if (sf.sh[i]) shd++;
-    }
-    const avg = cov ? sum / cov : 0;
-    const Lamb = amb * g;
-    return { sf, cov: cov / sf.N, avg, mn: cov ? mn : 0, mx, ov: cov ? ov / sf.N : 0, shd: shd / sf.N, contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity, shadowBy };
-  }
-  function projectorAverage(a, tgt) {
-    return a && a.n ? a.sum / a.n * (tgt.gain / PI) : 0;
-  }
-
-  // src/core/optics.js
-  function projectorOptics(p, k, ctx) {
-    const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
-    const tr = a + (b - a) * clamp(p.zoom, 0, 1);
-    const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
-    const ca = ctx.contentAspect || asp;
-    let Wc, Hc;
-    if (ca >= asp) {
-      Wc = W1;
-      Hc = W1 / ca;
-    } else {
-      Hc = H1;
-      Wc = H1 * ca;
-    }
-    const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
-    const L = ctx.L, B = ctx.basis;
-    const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
-    const un = ctx.uniformity / 100;
-    return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
-  }
-
   // src/core/stats.js
   function contentWidthPx(q) {
     const ca = q.Wc / q.Hc;
@@ -1524,6 +1309,299 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var quads = [];
   function setQuads(v) {
     return quads = v;
+  }
+  var MODELMSG = "";
+  function setMODELMSG(v) {
+    return MODELMSG = v;
+  }
+  var CSLOT = [];
+  function setCSLOT(v) {
+    return CSLOT = v;
+  }
+  var CEXPN = 0;
+  function setCEXPN(v) {
+    return CEXPN = v;
+  }
+
+  // src/scene/three.js
+  var view;
+  var labelsEl;
+  var renderer;
+  var scene;
+  var PCAM;
+  var OCAM;
+  var controls;
+  var dl;
+  var G;
+  function initThree() {
+    view = $("#view");
+    labelsEl = $("#labels");
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.localClippingEnabled = true;
+    view.prepend(renderer.domElement);
+    scene = new THREE.Scene();
+    PCAM = new THREE.PerspectiveCamera(50, 1, 0.05, 2e3);
+    OCAM = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 4e3);
+    OCAM.userData.vh = 20;
+    setCamera(PCAM);
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    scene.add(new THREE.HemisphereLight(16777215, 4473924, 0.9));
+    dl = new THREE.DirectionalLight(16777215, 0.5);
+    dl.position.set(5, 10, 7);
+    scene.add(dl);
+    G = { surf: new THREE.Group(), objs: new THREE.Group(), beams: new THREE.Group(), aux: new THREE.Group(), outl: new THREE.Group(), guides: new THREE.Group() };
+    Object.values(G).forEach((g) => scene.add(g));
+    readTheme();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      readTheme();
+      dirty.objs = dirty.color = dirty.surf = true;
+    });
+    new MutationObserver(() => {
+      readTheme();
+      dirty.objs = dirty.color = dirty.surf = true;
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new ResizeObserver(resize).observe(view);
+  }
+  function fitCam(c, aspect) {
+    if (c.isOrthographicCamera) {
+      const h = c.userData.vh / 2;
+      c.left = -h * aspect;
+      c.right = h * aspect;
+      c.top = h;
+      c.bottom = -h;
+    } else c.aspect = aspect;
+    c.updateProjectionMatrix();
+  }
+  var viewAspect = () => {
+    const r = view.getBoundingClientRect();
+    return r.width / Math.max(1, r.height);
+  };
+  function cssVar(n) {
+    return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
+  }
+  var TC = {};
+  function readTheme() {
+    ["--scene", "--scene-grid", "--wall-base", "--screen-base", "--riser-base", "--prop", "--person", "--edge", "--accent", "--ink", "--ax-x", "--ax-y", "--ax-z"].forEach((k) => TC[k] = new THREE.Color(cssVar(k)));
+    scene.background = TC["--scene"];
+  }
+  function resize() {
+    const r = view.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    const a = r.width / Math.max(1, r.height);
+    fitCam(PCAM, a);
+    fitCam(OCAM, a);
+  }
+
+  // src/scene/venue.js
+  var thOcc = [];
+  function buildTheatre(rs) {
+    const g = thG(), t = g.t, cx = g.cx, hw = t.houseW / 2, sw = t.stageW / 2, pw = g.pw / 2, aw = g.aw / 2, Hs = t.stageH;
+    thOcc = [];
+    const n = (a) => clamp(Math.round(a / rs), 4, 90);
+    const rect = (key, lab, kind, o, a, b, nrm, gain, occ) => {
+      const la = a.length(), lb = b.length();
+      if (la < 0.02 || lb < 0.02) return;
+      surfaces.push(makeSurface("th:" + key, kind, lab, n(la), n(lb), (u, v) => ({ p: o.clone().addScaledVector(a, u).addScaledVector(b, v), n: nrm }), gain, null, "th:" + key, null));
+      if (occ) thOcc.push({ key: "th:" + key, o, a, b });
+    };
+    const zP = g.zP, zA = g.zA, L = g.L, fly = Math.max(t.flyH, Hs + t.proH + 0.5), hh = Math.max(t.houseH, Hs + t.proH + 0.3);
+    rect("stage", "Stage floor", "stage", V(cx - sw, Hs, 0), V(t.stageW, 0, 0), V(0, 0, zP), V(0, 1, 0), t.stageGain, true);
+    if (t.apron > 0) {
+      rect("apron", "Apron", "stage", V(cx - aw, Hs, zP), V(g.aw, 0, 0), V(0, 0, t.apron), V(0, 1, 0), t.stageGain, true);
+      rect("apronF", "Apron front", "stage", V(cx - aw, 0, zA), V(g.aw, 0, 0), V(0, Hs, 0), V(0, 0, 1), t.stageGain, true);
+      rect("pit", "House floor by apron", "room", V(cx - hw, 0, zP), V(t.houseW, 0, 0), V(0, 0, t.apron), V(0, 1, 0), t.wallGain, false);
+    } else rect("stageF", "Stage front", "stage", V(cx - pw, 0, zP), V(g.pw, 0, 0), V(0, Hs, 0), V(0, 0, 1), t.stageGain, true);
+    rect("cyc", "Upstage wall / cyc", "room", V(cx - sw, Hs, 0), V(t.stageW, 0, 0), V(0, fly - Hs, 0), V(0, 0, 1), t.cycGain, false);
+    rect("sl", "Stage left wall", "room", V(cx - sw, Hs, 0), V(0, 0, zP), V(0, fly - Hs, 0), V(1, 0, 0), t.wallGain, false);
+    rect("sr", "Stage right wall", "room", V(cx + sw, Hs, zP), V(0, 0, -zP), V(0, fly - Hs, 0), V(-1, 0, 0), t.wallGain, false);
+    rect("flyc", "Fly tower ceiling", "room", V(cx - sw, fly, 0), V(t.stageW, 0, 0), V(0, 0, zP), V(0, -1, 0), t.wallGain, false);
+    rect("proL", "Proscenium wall (left)", "room", V(cx - hw, 0, zP), V(hw - pw, 0, 0), V(0, hh, 0), V(0, 0, 1), t.wallGain, true);
+    rect("proR", "Proscenium wall (right)", "room", V(cx + pw, 0, zP), V(hw - pw, 0, 0), V(0, hh, 0), V(0, 0, 1), t.wallGain, true);
+    rect("proH", "Proscenium header", "room", V(cx - pw, Hs + t.proH, zP), V(g.pw, 0, 0), V(0, hh - Hs - t.proH, 0), V(0, 0, 1), t.wallGain, true);
+    rect("hf", "House floor (raked)", "room", V(cx - hw, 0, zA), V(t.houseW, 0, 0), V(0, g.rake * t.houseL, t.houseL), V(0, 1, -g.rake).normalize(), t.wallGain, false);
+    const top = hh + g.rake * t.houseL * 0;
+    rect("hl", "House left wall", "room", V(cx - hw, 0, zP), V(0, 0, L - zP), V(0, hh, 0), V(1, 0, 0), t.wallGain, false);
+    rect("hr", "House right wall", "room", V(cx + hw, 0, L), V(0, 0, zP - L), V(0, hh, 0), V(-1, 0, 0), t.wallGain, false);
+    rect("hb", "House back wall", "room", V(cx + hw, 0, L), V(-t.houseW, 0, 0), V(0, hh, 0), V(0, 0, -1), t.wallGain, false);
+    rect("hc", "House ceiling", "room", V(cx - hw, hh, zP), V(t.houseW, 0, 0), V(0, 0, L - zP), V(0, -1, 0), t.wallGain, false);
+    if (t.bal) {
+      const zB = g.zB, bh = t.balH;
+      rect("balU", "Balcony underside", "room", V(cx - hw, bh - 0.4, zB), V(t.houseW, 0, 0), V(0, 0, t.balD), V(0, -1, 0), t.wallGain, true);
+      rect("balT", "Balcony floor", "room", V(cx - hw, bh, zB), V(t.houseW, 0, 0), V(0, 0, t.balD), V(0, 1, 0), t.wallGain, true);
+      rect("balF", "Balcony front (fascia)", "room", V(cx + hw, bh - 0.4, zB), V(-t.houseW, 0, 0), V(0, 1.45, 0), V(0, 0, -1), t.wallGain, true);
+    }
+    const pts = [];
+    const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    const po = [V(cx - pw, Hs, zP + 0.01), V(cx + pw, Hs, zP + 0.01), V(cx + pw, Hs + t.proH, zP + 0.01), V(cx - pw, Hs + t.proH, zP + 0.01)];
+    po.forEach((p, i) => seg(p, po[(i + 1) % 4]));
+    seg(V(cx - aw, Hs + 0.01, zA), V(cx + aw, Hs + 0.01, zA));
+    seg(V(cx - sw, Hs + 0.01, 0), V(cx - sw, Hs + 0.01, zP));
+    seg(V(cx + sw, Hs + 0.01, 0), V(cx + sw, Hs + 0.01, zP));
+    [[cx - hw, 0], [cx + hw, 0]].forEach(([x]) => {
+      seg(V(x, 0, zP), V(x, 0, L));
+      seg(V(x, hh, zP), V(x, hh, L));
+    });
+    seg(V(cx - hw, hh, L), V(cx + hw, hh, L));
+    seg(V(cx - hw, 0, L), V(cx + hw, 0, L));
+    seg(V(cx - sw, fly, 0), V(cx + sw, fly, 0));
+    seg(V(cx - sw, fly, zP), V(cx + sw, fly, zP));
+    seg(V(cx - sw, fly, 0), V(cx - sw, fly, zP));
+    seg(V(cx + sw, fly, 0), V(cx + sw, fly, zP));
+    if (t.bal) {
+      seg(V(cx - hw, t.balH + 1.05, g.zB), V(cx + hw, t.balH + 1.05, g.zB));
+      seg(V(cx - hw, t.balH - 0.4, g.zB), V(cx + hw, t.balH - 0.4, g.zB));
+    }
+    G.aux.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: TC["--edge"] })));
+    const z0 = zA + t.seatFront, z1 = Math.min(z0 + t.seatD, t.bal ? L : L), x0 = cx - t.seatW / 2, x1 = cx + t.seatW / 2, y = (z) => (z - zA) * g.rake + 0.02;
+    const sp = [V(x0, y(z0), z0), V(x1, y(z0), z0), V(x1, y(z1), z1), V(x0, y(z1), z1)];
+    const sq = [];
+    sp.forEach((p, i) => {
+      const q = sp[(i + 1) % 4];
+      sq.push(p, q);
+    });
+    const sl = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineDashedMaterial({ color: TC["--accent"], dashSize: 0.4, gapSize: 0.25 }));
+    sl.computeLineDistances();
+    G.aux.add(sl);
+  }
+  function buildOccluders() {
+    setQuads([]);
+    if (S.mode === "theatre") for (const q of thOcc) {
+      const nn = q.a.clone().cross(q.b);
+      quads.push({ owner: q.key, ox: q.o.x, oy: q.o.y, oz: q.o.z, ax: q.a.x, ay: q.a.y, az: q.a.z, bx: q.b.x, by: q.b.y, bz: q.b.z, nx: nn.x, ny: nn.y, nz: nn.z, aa: q.a.lengthSq(), bb: q.b.lengthSq() });
+    }
+    for (const s of S.screens) {
+      const M = screenMatrix(s);
+      const K = segsOf(arcOf(s)), J = segsOf(arcVOf(s));
+      for (let k = 0; k < K; k++) for (let j = 0; j < J; j++) {
+        const o = screenWorld(s, k / K, j / J, M).p, p1 = screenWorld(s, (k + 1) / K, j / J, M).p, p2 = screenWorld(s, k / K, (j + 1) / J, M).p;
+        const a = p1.clone().sub(o), b = p2.clone().sub(o), n = a.clone().cross(b);
+        quads.push({ owner: "scr:" + s.id, ox: o.x, oy: o.y, oz: o.z, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: n.x, ny: n.y, nz: n.z, aa: a.lengthSq(), bb: b.lengthSq() });
+      }
+    }
+    for (const r of S.risers || []) {
+      const M = riserMatrix(r);
+      for (const f of riserFaces(r)) {
+        const fn = f[4];
+        const o = V(...fn(0, 0)).applyMatrix4(M), p1 = V(...fn(1, 0)).applyMatrix4(M), p2 = V(...fn(0, 1)).applyMatrix4(M);
+        const a = p1.clone().sub(o), b = p2.clone().sub(o), n = a.clone().cross(b);
+        quads.push({ owner: "rs:" + r.id, ox: o.x, oy: o.y, oz: o.z, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: n.x, ny: n.y, nz: n.z, aa: a.lengthSq(), bb: b.lengthSq() });
+      }
+    }
+  }
+
+  // src/scene/surfaces.js
+  function disposeGroup(g) {
+    g.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      const ms = [].concat(o.material || [], o.userData.mat0 || []);
+      ms.forEach((m) => {
+        if (!m.userData.shared) m.dispose();
+      });
+    });
+    while (g.children.length) g.remove(g.children[0]);
+  }
+  function makeSurface(key, kind, label, nu, nv, fn, gain, ref, owner, pick) {
+    const N = nu * nv, P = new Float32Array(N * 3), Nn = new Float32Array(N * 3);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const k = j * nu + i;
+      const r = fn(i / (nu - 1), j / (nv - 1));
+      P[k * 3] = r.p.x;
+      P[k * 3 + 1] = r.p.y;
+      P[k * 3 + 2] = r.p.z;
+      Nn[k * 3] = r.n.x;
+      Nn[k * 3 + 1] = r.n.y;
+      Nn[k * 3 + 2] = r.n.z;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(P, 3));
+    const col = new Float32Array(N * 3);
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const a0 = V(P[0], P[1], P[2]), a1 = V(P[3], P[4], P[5]), a2 = V(P[nu * 3], P[nu * 3 + 1], P[nu * 3 + 2]);
+    const gn = a1.clone().sub(a0).cross(a2.clone().sub(a0));
+    const n0 = V(Nn[0], Nn[1], Nn[2]);
+    const flip = gn.dot(n0) < 0;
+    const idx = [];
+    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) {
+      const a = j * nu + i, b = a + 1, c = a + nu, d = c + 1;
+      if (flip) idx.push(a, d, b, a, c, d);
+      else idx.push(a, b, d, a, d, c);
+    }
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: kind === "screen" ? THREE.DoubleSide : THREE.FrontSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.surfKey = key;
+    if (pick) {
+      mesh.userData.pick = pick;
+      pickables.push(mesh);
+    }
+    G.surf.add(mesh);
+    return { key, kind, label, owner, rear: !!(kind === "screen" && ref && ref.rear), nu, nv, N, P, N3: Nn, col, mesh, gain, ref, E: new Float32Array(N), cnt: new Uint8Array(N), src: new Int8Array(N), sh: new Uint8Array(N) };
+  }
+  function buildSurfaces() {
+    disposeGroup(G.surf);
+    disposeGroup(G.aux);
+    setSurfaces([]);
+    setPickables(pickables.filter((m) => !m.userData.surfKey));
+    const q = S.quality === "fine" ? 1 : 0.55;
+    const step = 0.07 / q;
+    for (const s of S.screens) {
+      const M = screenMatrix(s);
+      const len = arcOf(s) ? arcOf(s) * s.R : s.w, ht = arcVOf(s) ? arcVOf(s) * s.R : s.h;
+      const nu = clamp(Math.round(len / step), 16, arcOf(s) ? 260 : 180), nv = clamp(Math.round(ht / step), 10, arcVOf(s) ? 200 : 140);
+      surfaces.push(makeSurface("scr:" + s.id, "screen", s.name, nu, nv, (u, v) => screenWorld(s, u, v, M), s.gain, s, "scr:" + s.id, { kind: "scr", id: s.id }));
+    }
+    for (const r of S.risers || []) {
+      const M = riserMatrix(r);
+      const nrot = new THREE.Matrix3().setFromMatrix4(M);
+      for (const [fk, fl, a, b, fn, n] of riserFaces(r)) {
+        const nn = V(...n).applyMatrix3(nrot).normalize();
+        surfaces.push(makeSurface("rs:" + r.id + ":" + fk, "riser", r.name + " " + fl, clamp(Math.round(a / (step * 1.4)), 3, 48), clamp(Math.round(b / (step * 1.4)), 3, 48), (u, v) => ({ p: V(...fn(u, v)).applyMatrix4(M), n: nn }), r.gain, r, "rs:" + r.id, { kind: "rsr", id: r.id }));
+      }
+    }
+    const rs = 0.22 / q;
+    if (S.mode === "indoor") {
+      const { L: L2, W: W2, H } = S.room;
+      const R = S.room;
+      const n = (a) => clamp(Math.round(a / rs), 8, 90);
+      const mk = (k, lab, a, b, fn, g) => surfaces.push(makeSurface(k, "room", lab, n(a), n(b), fn, g, null, null, null));
+      if (R.floor) mk("floor", "Floor", W2, L2, (u, v) => ({ p: V(u * W2, 0, v * L2), n: V(0, 1, 0) }), R.floorGain);
+      if (R.ceil) mk("ceil", "Ceiling", W2, L2, (u, v) => ({ p: V(u * W2, H, v * L2), n: V(0, -1, 0) }), R.ceilGain);
+      if (R.walls) {
+        mk("wF", "Front wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, 0), n: V(0, 0, 1) }), R.wallGain);
+        mk("wB", "Back wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, L2), n: V(0, 0, -1) }), R.wallGain);
+        mk("wL", "Left wall", L2, H, (u, v) => ({ p: V(0, v * H, u * L2), n: V(1, 0, 0) }), R.wallGain);
+        mk("wR", "Right wall", L2, H, (u, v) => ({ p: V(W2, v * H, u * L2), n: V(-1, 0, 0) }), R.wallGain);
+      }
+      const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W2, H, L2)), new THREE.LineBasicMaterial({ color: TC["--edge"] }));
+      box.position.set(W2 / 2, H / 2, L2 / 2);
+      box.userData.vedge = true;
+      G.aux.add(box);
+    } else if (S.mode === "model") {
+      buildModelSurfaces(q);
+    } else if (S.mode === "theatre") {
+      buildTheatre(rs);
+    } else {
+      const { W: W2, L: L2 } = S.site;
+      const s = slope(), d = S.site.dir * D2R;
+      const nrm = V(-s * Math.sin(d), 1, -s * Math.cos(d)).normalize();
+      const n = (a) => clamp(Math.round(a / (rs * 2.2)), 12, 110);
+      surfaces.push(makeSurface("ground", "room", "Ground", n(W2), n(L2), (u, v) => ({ p: V(u * W2, groundY(u * W2, v * L2), v * L2), n: nrm }), S.site.gain, null, null, null));
+    }
+    const { W, L } = siteDims();
+    const pts = [];
+    if (S.mode !== "theatre" && S.mode !== "model") {
+      const st = S.mode === "outdoor" ? 5 : 1;
+      const lift = 4e-3;
+      for (let x = 0; x <= W + 1e-6; x += st) pts.push(x, groundY(x, 0) + lift, 0, x, groundY(x, L) + lift, L);
+      for (let z = 0; z <= L + 1e-6; z += st) pts.push(0, groundY(0, z) + lift, z, W, groundY(W, z) + lift, z);
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+      G.aux.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: TC["--scene-grid"], transparent: true, opacity: 0.7 })));
+    }
+    buildOccluders();
   }
 
   // src/state/bound.js
@@ -1802,335 +1880,871 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     }
   }
 
-  // src/scene/geometry.js
-  var V = (x, y, z) => new THREE.Vector3(x, y, z);
-  function slope() {
-    return S.mode === "outdoor" && S.site.run > 0 ? S.site.rise / S.site.run : 0;
+  // src/core/occlusion.js
+  function buildCapsules(people, { PT: PT2, personH: personH2, personBase: personBase2 }) {
+    return people.map((h, i) => {
+      const t = PT2[h.type] || PT2.standing;
+      const H = personH2(h), r = t.r, g = personBase2(h);
+      const yw = (h.yaw || 0) * D2R, c = Math.cos(yw), s = Math.sin(yw);
+      const W = (lx, ly, lz) => [h.x + lx * c + lz * s, g + ly, h.z - lx * s + lz * c];
+      const parts = [[[h.x, g + r, h.z], [h.x, g + Math.max(H - r, r + 0.01), h.z], r]];
+      (t.props || []).forEach((p) => parts.push([W(p[0], p[1], p[2]), W(p[3], p[4], p[5]), p[6]]));
+      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
+      const P = parts.map(([a, b, rr]) => {
+        mnx = Math.min(mnx, a[0] - rr, b[0] - rr);
+        mxx = Math.max(mxx, a[0] + rr, b[0] + rr);
+        mny = Math.min(mny, a[1] - rr, b[1] - rr);
+        mxy = Math.max(mxy, a[1] + rr, b[1] + rr);
+        mnz = Math.min(mnz, a[2] - rr, b[2] - rr);
+        mxz = Math.max(mxz, a[2] + rr, b[2] + rr);
+        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+        const e = Math.max(ex * ex + ey * ey + ez * ez, 1e-6);
+        return { ax: a[0], ay: a[1], az: a[2], ex, ey, ez, e, r2: rr * rr };
+      });
+      return { i, parts: P, box: [mnx, mny, mnz, mxx, mxy, mxz] };
+    });
   }
-  function thG() {
-    const t = S.th;
-    const W = Math.max(t.houseW, t.stageW);
-    const pw = Math.min(t.proW, t.houseW - 0.4, t.stageW - 0.4);
-    const aw = clamp(t.apronW, pw, t.houseW);
-    const zP = t.stageD, zA = t.stageD + t.apron, L = zA + t.houseL;
-    return { t, W, cx: W / 2, pw, aw, zP, zA, L, rake: t.run > 0 ? t.rise / t.run : 0, zB: L - t.balD, H: Math.max(t.houseH, t.flyH) };
-  }
-  function siteDims() {
-    if (S.mode === "model") {
-      return MODELGEO ? { W: Math.max(1, MODELGEO.size[0]), L: Math.max(1, MODELGEO.size[2]) } : { W: 10, L: 10 };
+  function blockedByQuads(quads2, Lx, Ly, Lz, dx, dy, dz, owner) {
+    for (let i = 0; i < quads2.length; i++) {
+      const q = quads2[i];
+      if (q.owner === owner) continue;
+      const den = q.nx * dx + q.ny * dy + q.nz * dz;
+      if (den > -1e-12 && den < 1e-12) continue;
+      const t = (q.nx * (q.ox - Lx) + q.ny * (q.oy - Ly) + q.nz * (q.oz - Lz)) / den;
+      if (t <= 1e-4 || t >= 0.999) continue;
+      const wx = Lx + t * dx - q.ox, wy = Ly + t * dy - q.oy, wz = Lz + t * dz - q.oz;
+      const u = (wx * q.ax + wy * q.ay + wz * q.az) / q.aa;
+      if (u < 0 || u > 1) continue;
+      const v = (wx * q.bx + wy * q.by + wz * q.bz) / q.bb;
+      if (v < 0 || v > 1) continue;
+      return true;
     }
-    if (S.mode === "theatre") {
-      const g = thG();
-      return { W: g.W, L: g.L };
-    }
-    return S.mode === "outdoor" ? { W: S.site.W, L: S.site.L } : { W: S.room.W, L: S.room.L };
+    return false;
   }
-  function groundY(x, z) {
-    if (S.mode === "model") return modelGround(x, z);
-    if (S.mode === "theatre") {
-      const g = thG(), t = g.t;
-      if (z <= g.zA) {
-        const hw = z <= g.zP ? t.stageW / 2 : g.aw / 2;
-        if (Math.abs(x - g.cx) <= hw) return t.stageH;
+  function segSeg(Lx, Ly, Lz, dx, dy, dz, c) {
+    const rx = Lx - c.ax, ry = Ly - c.ay, rz = Lz - c.az;
+    const a = dx * dx + dy * dy + dz * dz, e = c.e, f = c.ex * rx + c.ey * ry + c.ez * rz, cc = dx * rx + dy * ry + dz * rz, b = dx * c.ex + dy * c.ey + dz * c.ez;
+    const den = a * e - b * b;
+    let s = den > 1e-12 ? clamp((b * f - cc * e) / den, 0, 1) : 0;
+    let t = (b * s + f) / e;
+    if (t < 0) {
+      t = 0;
+      s = clamp(-cc / a, 0, 1);
+    } else if (t > 1) {
+      t = 1;
+      s = clamp((b - cc) / a, 0, 1);
+    }
+    if (s > 0.995) return false;
+    const px = Lx + dx * s - (c.ax + c.ex * t), py = Ly + dy * s - (c.ay + c.ey * t), pz = Lz + dz * s - (c.az + c.ez * t);
+    return px * px + py * py + pz * pz < c.r2;
+  }
+  function segBox(Lx, Ly, Lz, dx, dy, dz, b) {
+    let t0 = 0, t1 = 1;
+    const o = [Lx, Ly, Lz], d = [dx, dy, dz];
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(d[k]) < 1e-12) {
+        if (o[k] < b[k] || o[k] > b[k + 3]) return false;
+      } else {
+        let ta = (b[k] - o[k]) / d[k], tb = (b[k + 3] - o[k]) / d[k];
+        if (ta > tb) {
+          const x = ta;
+          ta = tb;
+          tb = x;
+        }
+        t0 = Math.max(t0, ta);
+        t1 = Math.min(t1, tb);
+        if (t0 > t1) return false;
       }
-      return Math.max(0, z - g.zA) * g.rake;
     }
-    if (S.mode !== "outdoor") return 0;
-    const s = slope(), d = S.site.dir * D2R, { W, L } = siteDims();
-    return s * ((x - W / 2) * Math.sin(d) + (z - L / 2) * Math.cos(d));
+    return true;
   }
-  function onBalcony(x, z, lvl) {
-    if (S.mode !== "theatre" || lvl !== "balcony" || !S.th.bal) return false;
-    const g = thG();
-    return z >= g.zB - 1e-6 && Math.abs(x - g.cx) <= S.th.houseW / 2;
+  function segCap(Lx, Ly, Lz, dx, dy, dz, c) {
+    if (!segBox(Lx, Ly, Lz, dx, dy, dz, c.box)) return false;
+    for (const p of c.parts) if (segSeg(Lx, Ly, Lz, dx, dy, dz, p)) return true;
+    return false;
   }
-  function baseAt(x, z, lvl) {
-    return onBalcony(x, z, lvl) ? S.th.balH : groundY(x, z);
+
+  // src/core/light.js
+  function illuminate(surfaces2, PJ2, occ, opts, onSurfaceDone) {
+    const { quads: quads2, caps, bvhTrace: bvhTrace2 } = occ, { target, peopleCount, slotOf, contentView } = opts;
+    const nP = PJ2.length;
+    const pAcc = PJ2.map(() => ({}));
+    const shadowBy = {};
+    for (const sf of surfaces2) {
+      const P = sf.P, Nn = sf.N3, E = sf.E, cnt = sf.cnt, src = sf.src, sh = sf.sh;
+      const isScr = sf.kind === "screen";
+      if (contentView) {
+        if (!sf.W0) {
+          sf.W0 = new Float32Array(sf.N * 4);
+          sf.W1 = new Float32Array(sf.N * 4);
+        } else {
+          sf.W0.fill(0);
+          sf.W1.fill(0);
+        }
+      }
+      const wg = sf.gain / PI / Math.max(1, target);
+      const acc = PJ2.map(() => ({ sum: 0, n: 0 }));
+      const shp = isScr ? shadowBy[sf.key] = new Uint32Array(peopleCount) : null;
+      for (let i = 0; i < sf.N; i++) {
+        const px = P[i * 3], py = P[i * 3 + 1], pz = P[i * 3 + 2], nx = Nn[i * 3], ny = Nn[i * 3 + 1], nz = Nn[i * 3 + 2];
+        let e = 0, c = 0, best = -1, bestE = 0, s = 0;
+        for (let k = 0; k < nP; k++) {
+          const q = PJ2[k];
+          if (!q.on) continue;
+          const dx = px - q.L.x, dy = py - q.L.y, dz = pz - q.L.z;
+          const z = dx * q.f.x + dy * q.f.y + dz * q.f.z;
+          if (z < 1e-3) continue;
+          const xn = (dx * q.r.x + dy * q.r.y + dz * q.r.z) / z - q.cx, yn = (dx * q.u.x + dy * q.u.y + dz * q.u.z) / z - q.cy;
+          const hw = q.Wc / 2, hh = q.Hc / 2;
+          let out = xn < -hw || xn > hw || yn < -hh || yn > hh;
+          const sl = slotOf[k];
+          if (q.H && !out) {
+            const H = q.H, w = H[6] * xn + H[7] * yn + H[8], X = (H[0] * xn + H[1] * yn + H[2]) / w, Y = (H[3] * xn + H[4] * yn + H[5]) / w;
+            out = !(w > 0) || X < -hw || X > hw || Y < -hh || Y > hh;
+          }
+          if (out && (sl < 0 || Math.abs(xn) > hw * 1.25 || Math.abs(yn) > hh * 1.25)) continue;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          let ci = -(dx * nx + dy * ny + dz * nz) / dist;
+          if (ci <= 0) {
+            if (sf.rear) ci = -ci;
+            else continue;
+          }
+          if (quads2.length && blockedByQuads(quads2, q.L.x, q.L.y, q.L.z, dx, dy, dz, sf.owner)) continue;
+          if (bvhTrace2 && bvhTrace2(q.L.x, q.L.y, q.L.z, dx, dy, dz, 1e-3, 1 - 0.02 / dist, true)) continue;
+          let hit = -1;
+          for (let j = 0; j < caps.length; j++) {
+            if (segCap(q.L.x, q.L.y, q.L.z, dx, dy, dz, caps[j])) {
+              hit = j;
+              break;
+            }
+          }
+          if (hit >= 0) {
+            if (!out) {
+              s = 1;
+              if (shp) shp[hit]++;
+            }
+            continue;
+          }
+          const ca = z / dist;
+          const rr = 0.5 * (xn / hw) * (xn / hw) + 0.5 * (yn / hh) * (yn / hh);
+          const vig = (1 - (1 - q.un) * rr) * q.vn;
+          const ek = q.sigma * ci / (ca * z * z) * vig;
+          if (sl >= 0) (sl < 4 ? sf.W0 : sf.W1)[i * 4 + (sl & 3)] = ek * wg;
+          if (out) continue;
+          e += ek;
+          c++;
+          if (ek > bestE) {
+            bestE = ek;
+            best = k;
+          }
+          acc[k].sum += ek;
+          acc[k].n++;
+        }
+        E[i] = e;
+        cnt[i] = c;
+        src[i] = best;
+        sh[i] = s;
+      }
+      PJ2.forEach((q, k) => {
+        pAcc[k][sf.key] = acc[k];
+      });
+      if (onSurfaceDone) onSurfaceDone(sf);
+    }
+    return { pAcc, shadowBy };
   }
-  function lensPos(p) {
-    return V(p.x, baseAt(p.x, p.z, p.lvl) + p.h, p.z);
+  function screenStats(sf, amb, shadowBy) {
+    let cov = 0, sum = 0, mn = Infinity, mx = 0, ov = 0, shd = 0;
+    const g = sf.gain / PI;
+    for (let i = 0; i < sf.N; i++) {
+      if (sf.cnt[i] > 0) {
+        cov++;
+        const Lv = sf.E[i] * g;
+        sum += Lv;
+        if (Lv < mn) mn = Lv;
+        if (Lv > mx) mx = Lv;
+        if (sf.cnt[i] > 1) ov++;
+      }
+      if (sf.sh[i]) shd++;
+    }
+    const avg = cov ? sum / cov : 0;
+    const Lamb = amb * g;
+    return { sf, cov: cov / sf.N, avg, mn: cov ? mn : 0, mx, ov: cov ? ov / sf.N : 0, shd: shd / sf.N, contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity, shadowBy };
   }
-  function projBasis(p) {
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(p.pitch * D2R, p.yaw * D2R, p.roll * D2R, "YXZ"));
-    const e = m.elements;
-    return { r: V(e[0], e[1], e[2]), u: V(e[4], e[5], e[6]), f: V(-e[8], -e[9], -e[10]) };
+  function projectorAverage(a, tgt) {
+    return a && a.n ? a.sum / a.n * (tgt.gain / PI) : 0;
   }
-  function screenMatrix(s) {
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(s.tilt * D2R, s.yaw * D2R, 0, "YXZ"));
-    m.setPosition(s.x, groundY(s.x, s.z) + s.elev, s.z);
-    return m;
+
+  // src/core/optics.js
+  function projectorOptics(p, k, ctx) {
+    const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
+    const tr = a + (b - a) * clamp(p.zoom, 0, 1);
+    const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
+    const ca = ctx.contentAspect || asp;
+    let Wc, Hc;
+    if (ca >= asp) {
+      Wc = W1;
+      Hc = W1 / ca;
+    } else {
+      Hc = H1;
+      Wc = H1 * ca;
+    }
+    const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
+    const L = ctx.L, B = ctx.basis;
+    const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
+    const un = ctx.uniformity / 100;
+    return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
   }
-  function bendOf(s) {
-    return s.type !== "curved" ? null : s.bend || "h";
+
+  // src/scene/beams.js
+  function buildBeams() {
+    disposeGroup(G.beams);
+    if (!S.beams) return;
+    const meshes = rayBegin();
+    for (const q of PJ) {
+      if (!q.on) continue;
+      const col = new THREE.Color(q.p.color);
+      const cs = [0, 1, 2, 3].map((i) => {
+        const [X, Y] = picEdge(q, i, i, 0);
+        const d = q.f.clone().add(q.r.clone().multiplyScalar(q.cx + X)).add(q.u.clone().multiplyScalar(q.cy + Y)).normalize();
+        const h = castRay(q.L, d, meshes);
+        return h ? h.point : q.L.clone().add(d.multiplyScalar(30));
+      });
+      const pts = [];
+      cs.forEach((c, i) => {
+        pts.push(q.L, c, c, cs[(i + 1) % 4]);
+      });
+      const lg = new THREE.BufferGeometry().setFromPoints(pts);
+      G.beams.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
+      const tri = [];
+      cs.forEach((c, i) => {
+        tri.push(q.L, c, cs[(i + 1) % 4]);
+      });
+      const tg = new THREE.BufferGeometry().setFromPoints(tri);
+      G.beams.add(new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })));
+    }
+    rayEnd(meshes);
   }
-  function arcOf(s) {
-    return bendOf(s) && bendOf(s) !== "v" ? Math.min(s.w / Math.max(s.R, 0.1), 2 * PI) : 0;
+  var _rc = new THREE.Raycaster();
+  function rayBegin() {
+    const ms = surfaces.filter((s) => !s.isModel).map((s) => s.mesh);
+    ms.forEach((m) => m.material.side = THREE.DoubleSide);
+    return ms;
   }
-  function arcVOf(s) {
-    const b = bendOf(s);
-    return b === "v" || b === "both" ? Math.min(s.h / Math.max(s.R, 0.1), PI) : 0;
+  function rayEnd(ms) {
+    ms.forEach((m) => {
+      m.material.side = m.userData.surfKey.startsWith("scr:") ? THREE.DoubleSide : THREE.FrontSide;
+    });
   }
-  function screenLocal(s, u, v) {
-    if (s.type !== "curved") return { p: [(u - 0.5) * s.w, v * s.h, 0], n: [0, 0, 1] };
-    const R = Math.max(s.R, 0.1), A = arcOf(s), B = arcVOf(s), cv = s.convex ? -1 : 1, th = (u - 0.5) * A, ph = (v - 0.5) * B;
-    const st = Math.sin(th), ct = Math.cos(th), sp = Math.sin(ph), cp = Math.cos(ph);
-    return { p: [A ? R * st * cp : (u - 0.5) * s.w, B ? R * (sp + Math.sin(B / 2)) : v * s.h, cv * (R - R * ct * cp)], n: [-cv * st * cp, -cv * sp, ct * cp] };
-  }
-  function screenWorld(s, u, v, M) {
-    M = M || screenMatrix(s);
-    const l = screenLocal(s, u, v);
-    const p = V(...l.p).applyMatrix4(M);
-    const n = V(...l.n).transformDirection(M);
-    return { p, n };
-  }
-  function chordOf(s) {
-    const A = arcOf(s), R = s.R;
-    if (!A) return s.w;
-    return A >= PI ? 2 * R : 2 * R * Math.sin(A / 2);
-  }
-  function chordHOf(s) {
-    const B = arcVOf(s);
-    return B ? 2 * s.R * Math.sin(B / 2) : s.h;
-  }
-  function segsOf(a) {
-    return a ? Math.max(8, Math.ceil(a / (4 * D2R))) : 1;
-  }
-  function riserMatrix(r) {
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, r.yaw * D2R, 0));
-    m.setPosition(r.x, groundY(r.x, r.z), r.z);
-    return m;
-  }
-  function riserTopAt(x, z) {
-    let best = -Infinity;
-    for (const r of S.risers || []) {
-      const dx = x - r.x, dz = z - r.z, c = Math.cos(r.yaw * D2R), s = Math.sin(r.yaw * D2R);
-      const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      if (Math.abs(lx) <= r.w / 2 && Math.abs(lz) <= r.d / 2) best = Math.max(best, groundY(r.x, r.z) + r.h);
+  function castRay(o, d, ms) {
+    _rc.set(o, d);
+    _rc.far = Infinity;
+    const h = ms.length ? _rc.intersectObjects(ms, false)[0] : null;
+    let best = h ? { point: h.point, distance: h.distance, n: h.face.normal.clone().transformDirection(h.object.matrixWorld), key: h.object.userData.surfKey } : null;
+    if (BVH && S.mode === "model") {
+      const b = bvhRay(o, d, best ? best.distance : 1e9);
+      if (b) best = b;
     }
     return best;
   }
-  function personBase(h) {
-    return Math.max(baseAt(h.x, h.z, h.lvl), onBalcony(h.x, h.z, h.lvl) ? -Infinity : riserTopAt(h.x, h.z));
-  }
-  function riserFaces(r) {
-    const w = r.w, d = r.d, h = r.h;
-    return [
-      ["top", "top", w, d, (u, v) => [-w / 2 + u * w, h, -d / 2 + v * d], [0, 1, 0]],
-      ["front", "front", w, h, (u, v) => [-w / 2 + u * w, v * h, d / 2], [0, 0, 1]],
-      ["back", "back", w, h, (u, v) => [w / 2 - u * w, v * h, -d / 2], [0, 0, -1]],
-      ["left", "left side", d, h, (u, v) => [-w / 2, v * h, -d / 2 + u * d], [-1, 0, 0]],
-      ["right", "right side", d, h, (u, v) => [w / 2, v * h, d / 2 - u * d], [1, 0, 0]]
-    ];
-  }
-  function aspectVal(a) {
-    if (!a || a === "custom") return null;
-    const [x, y] = a.split(":").map(Number);
-    return x / (y || 1);
+  function buildOutlines() {
+    disposeGroup(G.outl);
+    if (S.view !== "edges") return;
+    const meshes = rayBegin();
+    const N = draft ? 60 : 180;
+    for (const q of PJ) {
+      if (!q.on) continue;
+      const hits = [];
+      for (let e = 0; e < 4; e++) {
+        for (let i = 0; i <= N; i++) {
+          const [X, Y] = picEdge(q, e, (e + 1) % 4, i / N);
+          const d = q.f.clone().addScaledVector(q.r, q.cx + X).addScaledVector(q.u, q.cy + Y).normalize();
+          const h = castRay(q.L, d, meshes);
+          if (!h) {
+            hits.push(null);
+            continue;
+          }
+          const n = h.n.clone();
+          if (n.dot(d) > 0) n.negate();
+          hits.push({ p: h.point, n, o: h.key, dist: h.distance });
+        }
+        hits.push(null);
+      }
+      const pos = [];
+      const w0 = Math.max(0.025, 35e-4 * ((stats.proj[q.p.id] || {}).dist || 8));
+      for (let i = 0; i < hits.length - 1; i++) {
+        const a = hits[i], b = hits[i + 1];
+        if (!a || !b || a.o !== b.o) continue;
+        const seg = b.p.clone().sub(a.p);
+        const len = seg.length();
+        if (len > Math.max(0.6, a.dist * 0.08)) continue;
+        const nn = a.n.clone().add(b.n).normalize();
+        const side = seg.clone().cross(nn).normalize().multiplyScalar(w0 / 2);
+        const lift = nn.clone().multiplyScalar(0.015);
+        const a1 = a.p.clone().add(lift).add(side), a2 = a.p.clone().add(lift).sub(side), b1 = b.p.clone().add(lift).add(side), b2 = b.p.clone().add(lift).sub(side);
+        pos.push(a1.x, a1.y, a1.z, a2.x, a2.y, a2.z, b1.x, b1.y, b1.z, b1.x, b1.y, b1.z, a2.x, a2.y, a2.z, b2.x, b2.y, b2.z);
+      }
+      if (pos.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        G.outl.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(q.p.color), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+      }
+    }
+    rayEnd(meshes);
   }
 
-  // src/scene/three.js
-  var view;
-  var labelsEl;
-  var renderer;
-  var scene;
-  var PCAM;
-  var OCAM;
-  var controls;
-  var dl;
-  var G;
-  function initThree() {
-    view = $("#view");
-    labelsEl = $("#labels");
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.localClippingEnabled = true;
-    view.prepend(renderer.domElement);
-    scene = new THREE.Scene();
-    PCAM = new THREE.PerspectiveCamera(50, 1, 0.05, 2e3);
-    OCAM = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 4e3);
-    OCAM.userData.vh = 20;
-    setCamera(PCAM);
-    controls = new THREE.OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.12;
-    scene.add(new THREE.HemisphereLight(16777215, 4473924, 0.9));
-    dl = new THREE.DirectionalLight(16777215, 0.5);
-    dl.position.set(5, 10, 7);
-    scene.add(dl);
-    G = { surf: new THREE.Group(), objs: new THREE.Group(), beams: new THREE.Group(), aux: new THREE.Group(), outl: new THREE.Group(), guides: new THREE.Group() };
-    Object.values(G).forEach((g) => scene.add(g));
-    readTheme();
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-      readTheme();
-      dirty.objs = dirty.color = dirty.surf = true;
+  // src/scene/objects.js
+  function buildObjects() {
+    disposeGroup(G.objs);
+    setPickables(pickables.filter((m) => m.userData.surfKey));
+    buildGuides();
+    for (const p of S.projectors) {
+      const g = new THREE.Group();
+      const [bw, bh, bd] = projBody(p);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), new THREE.MeshLambertMaterial({ color: new THREE.Color(p.color), transparent: !p.on, opacity: p.on ? 1 : 0.35 }));
+      body.position.set(0, 0, bd / 2);
+      g.add(body);
+      const lensM = new THREE.Mesh(new THREE.CylinderGeometry(bh * 0.33, bh * 0.38, 0.12, 20), new THREE.MeshLambertMaterial({ color: 2236962 }));
+      lensM.rotation.x = PI / 2;
+      lensM.position.set(0, 0, -0.05);
+      g.add(lensM);
+      const L = lensPos(p);
+      g.position.copy(L);
+      g.rotation.set(p.pitch * D2R, p.yaw * D2R, p.roll * D2R, "YXZ");
+      body.userData.pick = { kind: "proj", id: p.id };
+      pickables.push(body);
+      const gy = groundY(p.x, p.z);
+      const lg = new THREE.BufferGeometry().setFromPoints([V(p.x, gy, p.z), V(p.x, L.y, p.z)]);
+      G.objs.add(new THREE.Line(lg, new THREE.LineDashedMaterial({ color: TC["--edge"], dashSize: 0.15, gapSize: 0.1 })).computeLineDistances());
+      G.objs.add(g);
+      if (S.sel && S.sel.id === p.id) {
+        g.updateMatrixWorld(true);
+        G.objs.add(new THREE.BoxHelper(body, TC["--accent"]));
+      }
+    }
+    const ss = S.sel && S.sel.kind === "scr" && S.screens.find((s) => s.id === S.sel.id);
+    if (ss) {
+      const M = screenMatrix(ss);
+      const pts = [];
+      const K = arcOf(ss) ? 64 : 1, J = arcVOf(ss) ? 64 : 1;
+      for (let k = 0; k <= K; k++) pts.push(screenWorld(ss, k / K, 0, M).p);
+      for (let j = 1; j <= J; j++) pts.push(screenWorld(ss, 1, j / J, M).p);
+      for (let k = K - 1; k >= 0; k--) pts.push(screenWorld(ss, k / K, 1, M).p);
+      for (let j = J - 1; j >= 0; j--) pts.push(screenWorld(ss, 0, j / J, M).p);
+      const n = screenWorld(ss, 0.5, 0.5, M).n.multiplyScalar(0.03);
+      pts.forEach((p) => p.add(n));
+      G.objs.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: TC["--accent"] })));
+    }
+    const sr = S.sel && S.sel.kind === "rsr" && (S.risers || []).find((r) => r.id === S.sel.id);
+    if (sr) {
+      const bx = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sr.w + 0.02, sr.h + 0.02, sr.d + 0.02)), new THREE.LineBasicMaterial({ color: TC["--accent"] }));
+      bx.applyMatrix4(new THREE.Matrix4().makeTranslation(0, sr.h / 2, 0));
+      bx.applyMatrix4(riserMatrix(sr));
+      G.objs.add(bx);
+    }
+    for (const h of S.people) {
+      const t = PT[h.type] || PT.standing;
+      const H = personH(h);
+      const r = t.r;
+      const g = new THREE.Group();
+      const selP = S.sel && S.sel.id === h.id;
+      const mat = new THREE.MeshLambertMaterial({ color: selP ? TC["--accent"] : TC["--person"] });
+      const pmat = new THREE.MeshLambertMaterial({ color: TC["--prop"] });
+      const smat = new THREE.MeshLambertMaterial({ color: TC["--edge"] });
+      const headR = Math.min(0.11, H * 0.08);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.9, H - headR * 2.2, 14), mat);
+      body.position.y = (H - headR * 2.2) / 2;
+      body.scale.z = 0.7;
+      g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 14, 10), mat);
+      head.position.y = H - headR;
+      g.add(head);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.5, headR * 1.3, 8), smat);
+      nose.rotation.x = PI / 2;
+      nose.position.set(0, H - headR * 1.05, headR * 1.35);
+      g.add(nose);
+      if (t.seat === "chair") {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), smat);
+        c.position.set(0, 0.225, -0.12);
+        g.add(c);
+      }
+      if (t.seat === "stool") {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.5, 14), smat);
+        c.position.set(0, 0.25, -0.1);
+        g.add(c);
+      }
+      if (t.seat === "wheel") {
+        const w = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 8, 24), smat);
+        w.rotation.y = PI / 2;
+        w.position.set(r * 0.9, 0.3, 0);
+        g.add(w);
+        const w2 = w.clone();
+        w2.position.x = -r * 0.9;
+        g.add(w2);
+      }
+      if (h.type === "arms") {
+        const a = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 8), mat);
+        a.position.set(0.18, H - 0.35, 0);
+        g.add(a);
+        const a2 = a.clone();
+        a2.position.x = -0.18;
+        g.add(a2);
+      }
+      (t.props || []).forEach((pr) => {
+        const a = V(pr[0], pr[1], pr[2]), b = V(pr[3], pr[4], pr[5]);
+        const len = Math.max(0.01, a.distanceTo(b));
+        const thin = pr[6] < 0.06 && Math.abs(pr[1] - pr[4]) < 0.01;
+        const m = thin ? new THREE.Mesh(new THREE.CylinderGeometry(len / 2, len / 2, 0.015, 24), pmat) : new THREE.Mesh(new THREE.CylinderGeometry(pr[6], pr[6], len, 16), pr[6] < 0.05 ? smat : pmat);
+        m.position.copy(a.clone().add(b).multiplyScalar(0.5));
+        if (!thin) m.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
+        g.add(m);
+      });
+      g.position.set(h.x, personBase(h), h.z);
+      g.rotation.y = (h.yaw || 0) * D2R;
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.userData.pick = { kind: "ppl", id: h.id };
+          pickables.push(o);
+        }
+      });
+      G.objs.add(g);
+    }
+  }
+  function personH(h) {
+    const t = PT[h.type] || PT.standing;
+    return h.hh ? h.hh : t.h;
+  }
+
+  // src/scene/compute.js
+  var PJ = [];
+  var stats = { scr: {}, proj: {}, warn: [] };
+  function prep() {
+    return S.projectors.map((p, k) => projectorOptics(p, k, {
+      model: modelOf2(p),
+      lens: lensOf2(p),
+      range: lensRange2(p),
+      contentAspect: p.content === "native" ? null : aspectVal(p.content),
+      L: lensPos(p),
+      basis: projBasis(p),
+      derate: S.derate,
+      uniformity: S.uniformity
+    }));
+  }
+  var CAPS = [];
+  function buildCaps() {
+    CAPS = buildCapsules(S.people, { PT, personH, personBase });
+  }
+  function ksApply(q, meshes) {
+    const hit = castRay(q.L, q.f.clone().addScaledVector(q.r, q.cx).addScaledVector(q.u, q.cy).normalize(), meshes);
+    const sf = hit ? surfaces.find((s) => s.key === hit.key) : null;
+    applyKeystone(q, hit, sf ? { label: sf.label, curved: !!(sf.kind === "screen" && sf.ref && sf.ref.type === "curved") } : null);
+  }
+  function ksReadout(q) {
+    const k = q && q.ks;
+    if (!k) return "";
+    if (k.state === "nohit") return "<dt>Keystone</dt><dd>The centre of the picture doesn’t land on a surface.</dd>";
+    const sp = k.spec, sq = k.need.v < 1 && k.need.h < 1, rows = [];
+    rows.push(`<dt>Needed</dt><dd>${sq ? "none: square to the " + esc(k.surf) : `${k.need.v.toFixed(1)}° vertical, ${k.need.h.toFixed(1)}° horizontal (on the ${esc(k.surf)})`}</dd>`);
+    const url = sp && sp.src && (sp.src.match(/https?:\/\/[^\s;,)]+/) || [])[0];
+    rows.push(`<dt>This model</dt><dd>${esc(ksSpecText(sp))}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener" title="${esc((sp.t || "") + (sp.src !== url ? " — " + sp.src : ""))}">source</a>` : sp && sp.src ? ` · <span class="muted" title="${esc(sp.t || "")}">${esc(sp.src)}</span>` : ""}</dd>`);
+    if (k.on) {
+      const px = contentPx(q), py = Math.round(px * q.Hc / q.Wc), sc = Math.sqrt(k.use || 0);
+      const res = k.state === "ok" ? `<span class="ok">Square</span> on the ${esc(k.surf)}. The picture uses ${pct(k.use)} of the chip, about ${Math.round(px * sc)} × ${Math.round(py * sc)} of ${px} × ${py} px.` : k.state === "capped" ? `<span class="warn">Partly corrected</span>: the projector stops at ${k.got.v.toFixed(0)}° vertical${sp && sp.m === "1D" ? " and can’t correct sideways" : `, ${k.got.h.toFixed(0)}° horizontal`}, so the picture is still a little keystoned. Uses ${pct(k.use)} of the chip.` : k.state === "curved" ? '<span class="warn">Not applied</span>: keystone can only square a picture on a flat surface. A curved screen needs warp mapping from a media server or the projector’s warp tools.' : k.state === "none" ? '<span class="bad">Not possible</span>: this projector has no keystone correction. Square it up or use lens shift.' : k.state === "edge" ? '<span class="warn">Not applied</span>: the picture runs off the surface at this angle. Aim closer to square first.' : "";
+      rows.push(`<dt>Result</dt><dd>${res}</dd>`);
+    }
+    return rows.join("");
+  }
+  function compute() {
+    const t0 = performance.now();
+    PJ = prep();
+    buildCaps();
+    {
+      const ms = rayBegin();
+      PJ.forEach((q) => {
+        if (q.on) ksApply(q, ms);
+      });
+      rayEnd(ms);
+    }
+    const cview = S.view === "content";
+    setCSLOT(cview ? PJ.map((q, k) => k).filter((k) => PJ[k].on).slice(0, CMAX) : []);
+    const slotOf = new Int8Array(PJ.length).fill(-1);
+    CSLOT.forEach((k, j) => slotOf[k] = j);
+    const { pAcc, shadowBy } = illuminate(
+      surfaces,
+      PJ,
+      { quads, caps: CAPS, bvhTrace: BVH && S.mode === "model" ? bvhTrace : null },
+      { target: S.target, peopleCount: S.people.length, slotOf, contentView: cview },
+      cview ? contentAttrs : null
+    );
+    const amb = S.ambient;
+    stats = { scr: {}, proj: {}, warn: [], ms: 0 };
+    for (const sf of surfaces) {
+      if (sf.kind !== "screen") continue;
+      stats.scr[sf.ref.id] = screenStats(sf, amb, shadowBy[sf.key]);
+    }
+    if (cview) {
+      const top = Math.max(S.target, ...Object.values(stats.scr).map((x) => x.avg));
+      CUNI.EXP.value = S.target / top;
+      setCEXPN(top);
+      contentUniforms();
+    }
+    const meshes = rayBegin();
+    PJ.forEach((q, k) => {
+      const hit = castRay(q.L, q.f.clone().add(q.r.clone().multiplyScalar(q.cx)).add(q.u.clone().multiplyScalar(q.cy)).normalize(), meshes);
+      let tgt = null, dist = null, key = null;
+      if (hit) {
+        key = hit.key;
+        tgt = surfaces.find((s) => s.key === key);
+        dist = hit.distance;
+      }
+      if (q.p.target !== "auto") {
+        const s2 = surfaces.find((s) => s.key === "scr:" + q.p.target);
+        if (s2) {
+          tgt = s2;
+          key = s2.key;
+        }
+      }
+      const a = key ? pAcc[k][key] : null;
+      let avg = projectorAverage(a, tgt);
+      let key2 = null;
+      if (hit) {
+        const n = hit.n;
+        key2 = Math.acos(clamp(Math.abs(n.dot(q.f)), 0, 1)) / D2R;
+      }
+      stats.proj[q.p.id] = { q, tgt, dist, avg, keystone: key2, hit, cov: tgt && a ? a.n / tgt.N : 0 };
     });
-    new MutationObserver(() => {
-      readTheme();
-      dirty.objs = dirty.color = dirty.surf = true;
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    new ResizeObserver(resize).observe(view);
-  }
-  function fitCam(c, aspect) {
-    if (c.isOrthographicCamera) {
-      const h = c.userData.vh / 2;
-      c.left = -h * aspect;
-      c.right = h * aspect;
-      c.top = h;
-      c.bottom = -h;
-    } else c.aspect = aspect;
-    c.updateProjectionMatrix();
-  }
-  var viewAspect = () => {
-    const r = view.getBoundingClientRect();
-    return r.width / Math.max(1, r.height);
-  };
-  function cssVar(n) {
-    return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
-  }
-  var TC = {};
-  function readTheme() {
-    ["--scene", "--scene-grid", "--wall-base", "--screen-base", "--riser-base", "--prop", "--person", "--edge", "--accent", "--ink", "--ax-x", "--ax-y", "--ax-z"].forEach((k) => TC[k] = new THREE.Color(cssVar(k)));
-    scene.background = TC["--scene"];
-  }
-  function resize() {
-    const r = view.getBoundingClientRect();
-    renderer.setSize(r.width, r.height, false);
-    const a = r.width / Math.max(1, r.height);
-    fitCam(PCAM, a);
-    fitCam(OCAM, a);
-  }
-
-  // src/scene/surfaces.js
-  function disposeGroup(g) {
-    g.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      const ms = [].concat(o.material || [], o.userData.mat0 || []);
-      ms.forEach((m) => {
-        if (!m.userData.shared) m.dispose();
+    rayEnd(meshes);
+    const inBeam = {};
+    S.people.forEach((h, i) => {
+      const H = personH(h);
+      const eye = V(h.x, personBase(h) + H - 0.11, h.z);
+      const cr = crowdOf(h);
+      PJ.forEach((q) => {
+        if (!q.on) return;
+        const d = eye.clone().sub(q.L);
+        const z = d.dot(q.f);
+        if (z < 0.05) return;
+        const xn = d.dot(q.r) / z - q.cx, yn = d.dot(q.u) / z - q.cy;
+        if (Math.abs(xn) <= q.Wc / 2 && Math.abs(yn) <= q.Hc / 2) {
+          const sp = stats.proj[q.p.id];
+          if (sp && sp.dist && z > sp.dist) return;
+          if (cr) {
+            const k = cr.id + "|" + q.p.id, g = inBeam[k] || (inBeam[k] = { c: cr, q, n: 0, near: Infinity });
+            g.n++;
+            g.near = Math.min(g.near, d.length());
+            return;
+          }
+          stats.warn.push({ lvl: "bad", t: `${personLabel(h, i)} stands in the beam of ${q.p.name} with eyes ${fmtLen(d.length())} from the lens. They will see straight into the lens and cast a head shadow.` });
+        }
       });
     });
-    while (g.children.length) g.remove(g.children[0]);
+    Object.values(inBeam).forEach((g) => stats.warn.push({ lvl: "bad", t: `${g.n} ${g.n === 1 ? "person" : "people"} in ${g.c.name} ${g.n === 1 ? "has their" : "have their"} eyes in the beam of ${g.q.p.name} (nearest ${fmtLen(g.near)} from the lens). They will see straight into the lens and cast head shadows.` }));
+    stats.ms = performance.now() - t0;
+    paint();
+    buildBeams();
+    buildOutlines();
   }
-  function makeSurface(key, kind, label, nu, nv, fn, gain, ref, owner, pick) {
-    const N = nu * nv, P = new Float32Array(N * 3), Nn = new Float32Array(N * 3);
-    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-      const k = j * nu + i;
-      const r = fn(i / (nu - 1), j / (nv - 1));
-      P[k * 3] = r.p.x;
-      P[k * 3 + 1] = r.p.y;
-      P[k * 3 + 2] = r.p.z;
-      Nn[k * 3] = r.n.x;
-      Nn[k * 3 + 1] = r.n.y;
-      Nn[k * 3 + 2] = r.n.z;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(P, 3));
-    const col = new Float32Array(N * 3);
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    const a0 = V(P[0], P[1], P[2]), a1 = V(P[3], P[4], P[5]), a2 = V(P[nu * 3], P[nu * 3 + 1], P[nu * 3 + 2]);
-    const gn = a1.clone().sub(a0).cross(a2.clone().sub(a0));
-    const n0 = V(Nn[0], Nn[1], Nn[2]);
-    const flip = gn.dot(n0) < 0;
-    const idx = [];
-    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) {
-      const a = j * nu + i, b = a + 1, c = a + nu, d = c + 1;
-      if (flip) idx.push(a, d, b, a, c, d);
-      else idx.push(a, b, d, a, d, c);
-    }
-    geo.setIndex(idx);
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: kind === "screen" ? THREE.DoubleSide : THREE.FrontSide });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.userData.surfKey = key;
-    if (pick) {
-      mesh.userData.pick = pick;
-      pickables.push(mesh);
-    }
-    G.surf.add(mesh);
-    return { key, kind, label, owner, rear: !!(kind === "screen" && ref && ref.rear), nu, nv, N, P, N3: Nn, col, mesh, gain, ref, E: new Float32Array(N), cnt: new Uint8Array(N), src: new Int8Array(N), sh: new Uint8Array(N) };
-  }
-  function buildSurfaces() {
-    disposeGroup(G.surf);
-    disposeGroup(G.aux);
-    setSurfaces([]);
-    setPickables(pickables.filter((m) => !m.userData.surfKey));
-    const q = S.quality === "fine" ? 1 : 0.55;
-    const step = 0.07 / q;
-    for (const s of S.screens) {
-      const M = screenMatrix(s);
-      const len = arcOf(s) ? arcOf(s) * s.R : s.w, ht = arcVOf(s) ? arcVOf(s) * s.R : s.h;
-      const nu = clamp(Math.round(len / step), 16, arcOf(s) ? 260 : 180), nv = clamp(Math.round(ht / step), 10, arcVOf(s) ? 200 : 140);
-      surfaces.push(makeSurface("scr:" + s.id, "screen", s.name, nu, nv, (u, v) => screenWorld(s, u, v, M), s.gain, s, "scr:" + s.id, { kind: "scr", id: s.id }));
-    }
-    for (const r of S.risers || []) {
-      const M = riserMatrix(r);
-      const nrot = new THREE.Matrix3().setFromMatrix4(M);
-      for (const [fk, fl, a, b, fn, n] of riserFaces(r)) {
-        const nn = V(...n).applyMatrix3(nrot).normalize();
-        surfaces.push(makeSurface("rs:" + r.id + ":" + fk, "riser", r.name + " " + fl, clamp(Math.round(a / (step * 1.4)), 3, 48), clamp(Math.round(b / (step * 1.4)), 3, 48), (u, v) => ({ p: V(...fn(u, v)).applyMatrix4(M), n: nn }), r.gain, r, "rs:" + r.id, { kind: "rsr", id: r.id }));
-      }
-    }
-    const rs = 0.22 / q;
-    if (S.mode === "indoor") {
-      const { L: L2, W: W2, H } = S.room;
-      const R = S.room;
-      const n = (a) => clamp(Math.round(a / rs), 8, 90);
-      const mk = (k, lab, a, b, fn, g) => surfaces.push(makeSurface(k, "room", lab, n(a), n(b), fn, g, null, null, null));
-      if (R.floor) mk("floor", "Floor", W2, L2, (u, v) => ({ p: V(u * W2, 0, v * L2), n: V(0, 1, 0) }), R.floorGain);
-      if (R.ceil) mk("ceil", "Ceiling", W2, L2, (u, v) => ({ p: V(u * W2, H, v * L2), n: V(0, -1, 0) }), R.ceilGain);
-      if (R.walls) {
-        mk("wF", "Front wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, 0), n: V(0, 0, 1) }), R.wallGain);
-        mk("wB", "Back wall", W2, H, (u, v) => ({ p: V(u * W2, v * H, L2), n: V(0, 0, -1) }), R.wallGain);
-        mk("wL", "Left wall", L2, H, (u, v) => ({ p: V(0, v * H, u * L2), n: V(1, 0, 0) }), R.wallGain);
-        mk("wR", "Right wall", L2, H, (u, v) => ({ p: V(W2, v * H, u * L2), n: V(-1, 0, 0) }), R.wallGain);
-      }
-      const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W2, H, L2)), new THREE.LineBasicMaterial({ color: TC["--edge"] }));
-      box.position.set(W2 / 2, H / 2, L2 / 2);
-      box.userData.vedge = true;
-      G.aux.add(box);
-    } else if (S.mode === "model") {
-      buildModelSurfaces(q);
-    } else if (S.mode === "theatre") {
-      buildTheatre(rs);
-    } else {
-      const { W: W2, L: L2 } = S.site;
-      const s = slope(), d = S.site.dir * D2R;
-      const nrm = V(-s * Math.sin(d), 1, -s * Math.cos(d)).normalize();
-      const n = (a) => clamp(Math.round(a / (rs * 2.2)), 12, 110);
-      surfaces.push(makeSurface("ground", "room", "Ground", n(W2), n(L2), (u, v) => ({ p: V(u * W2, groundY(u * W2, v * L2), v * L2), n: nrm }), S.site.gain, null, null, null));
-    }
-    const { W, L } = siteDims();
-    const pts = [];
-    if (S.mode !== "theatre" && S.mode !== "model") {
-      const st = S.mode === "outdoor" ? 5 : 1;
-      const lift = 4e-3;
-      for (let x = 0; x <= W + 1e-6; x += st) pts.push(x, groundY(x, 0) + lift, 0, x, groundY(x, L) + lift, L);
-      for (let z = 0; z <= L + 1e-6; z += st) pts.push(0, groundY(0, z) + lift, z, W, groundY(W, z) + lift, z);
-      const gg = new THREE.BufferGeometry();
-      gg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-      G.aux.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: TC["--scene-grid"], transparent: true, opacity: 0.7 })));
-    }
-    buildOccluders();
+  function personLabel(h, i) {
+    return `${(PT[h.type] || PT.standing).label} #${i + 1}`;
   }
 
-  // src/main.js
-  var $ = (s, r = document) => r.querySelector(s);
-  var el = (t, c, h) => {
-    const e = document.createElement(t);
-    if (c) e.className = c;
-    if (h != null) e.innerHTML = h;
-    return e;
-  };
-  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  function newRiser(over = {}) {
-    return Object.assign({ id: uid("r"), name: "Riser " + ((S && S.risers ? S.risers.length : 0) + 1), w: 2.44, d: 1.22, h: 0.4, x: siteDims().W / 2, z: 2.5, yaw: 0, gain: 0.08 }, over);
+  // src/scene/content.js
+  var WHITE;
+  var CUNI;
+  function initContent() {
+    WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+    WHITE.needsUpdate = true;
+    CUNI = { EXP: { value: 1 }, T: { value: Array(CMAX).fill(WHITE) }, PL: { value: [] }, PR: { value: [] }, PU: { value: [] }, PF: { value: [] }, PG: { value: [] }, PA: { value: [] }, PH: { value: [] } };
+    for (let k = 0; k < CMAX; k++) {
+      ["PL", "PR", "PU", "PF"].forEach((n) => CUNI[n].value.push(V(0, 0, 1)));
+      CUNI.PH.value.push(new THREE.Matrix3());
+      CUNI.PG.value.push(new THREE.Vector4(0, 0, 1, 1));
+      CUNI.PA.value.push(new THREE.Vector4(1, 1, 1, 0));
+    }
   }
-  initThree();
+  var CMAX = 8;
+  var IMGS = {};
+  function contentUniforms() {
+    CSLOT.forEach((k, j) => {
+      const q = PJ[k], im = q.p.img, ci = im && IMGS[im.key];
+      CUNI.PL.value[j].copy(q.L);
+      CUNI.PR.value[j].copy(q.r);
+      CUNI.PU.value[j].copy(q.u);
+      CUNI.PF.value[j].copy(q.f);
+      CUNI.PG.value[j].set(q.cx, q.cy, q.Wc, q.Hc);
+      if (q.H) CUNI.PH.value[j].set(...q.H);
+      else CUNI.PH.value[j].identity();
+      const ia = ci ? ci.w / ci.h : q.Wc / q.Hc, ca = q.Wc / q.Hc;
+      CUNI.T.value[j] = ci ? ci.tex : WHITE;
+      CUNI.PA.value[j].set(ia > ca ? 1 : ca / ia, ia > ca ? ia / ca : 1, Math.cos(q.p.roll * D2R) < 0 ? -1 : 1, 0);
+    });
+  }
+  function contentAttrs(sf) {
+    const g = sf.mesh.geometry;
+    for (const [n, a] of [["cw0", sf.W0], ["cw1", sf.W1]]) {
+      const at = g.attributes[n];
+      if (at && at.array === a) at.needsUpdate = true;
+      else g.setAttribute(n, new THREE.BufferAttribute(a, 4));
+    }
+  }
+  var IMG_ACCEPT = "image/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp";
+  async function readImg(file) {
+    if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(file.name)) throw new Error("not an image");
+    const bmp = await createImageBitmap(file);
+    const cv = fitCanvas(bmp, 2048, "#000");
+    const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.9));
+    return { cv, blob };
+  }
+  function fitCanvas(src, max, bg) {
+    const sc = Math.min(1, max / Math.max(src.width, src.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(src.width * sc));
+    cv.height = Math.max(1, Math.round(src.height * sc));
+    const x = cv.getContext("2d");
+    if (bg) {
+      x.fillStyle = bg;
+      x.fillRect(0, 0, cv.width, cv.height);
+    }
+    x.drawImage(src, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+  function imgEntry(cv) {
+    const t = new THREE.CanvasTexture(cv);
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return { tex: t, w: cv.width, h: cv.height, thumb: fitCanvas(cv, 240).toDataURL("image/jpeg", 0.8) };
+  }
+  async function setContent(p, file) {
+    try {
+      const { cv, blob } = await readImg(file);
+      const key = uid("img");
+      IMGS[key] = imgEntry(cv);
+      idbPut({ name: file.name, blob }, "img:" + key).catch(() => {
+      });
+      const old = p.img;
+      p.img = { key, name: file.name, w: cv.width, h: cv.height };
+      dropImg(old);
+      changed();
+      if (S.view !== "content") setView("content");
+      render();
+    } catch (e) {
+      toast("Could not read that file. Choose a JPG, PNG or WebP image.");
+    }
+  }
+  function dropImg(im) {
+    const uses = (ps) => (ps || []).some((p) => p.img && p.img.key === im.key);
+    if (!im || uses(S.projectors) || (S.options || []).some((o) => uses(o.plan.projectors))) return;
+    const c = IMGS[im.key];
+    if (c) c.tex.dispose();
+    delete IMGS[im.key];
+    idbDel("img:" + im.key).catch(() => {
+    });
+  }
+  async function loadContent() {
+    for (const p of S.projectors) {
+      const im = p.img;
+      if (!im || im.key in IMGS) continue;
+      IMGS[im.key] = null;
+      try {
+        const v = await idbGet("img:" + im.key);
+        if (!v) {
+          IMGS[im.key] = false;
+        } else {
+          IMGS[im.key] = imgEntry(fitCanvas(await createImageBitmap(v.blob), 2048));
+        }
+      } catch (e) {
+        IMGS[im.key] = false;
+      }
+      dirty.compute = true;
+      if (tab === "proj") render();
+    }
+  }
+  var PCOL = [];
+  var LCOL = new THREE.Color();
+  var OVC = [null, [0.36, 0.52, 0.72], [0.95, 0.62, 0.2], [0.88, 0.28, 0.25], [0.75, 0.3, 0.8]];
+  function paint() {
+    PCOL = S.projectors.map((p) => new THREE.Color(p.color));
+    for (const sf of surfaces) {
+      const base = sf.kind === "screen" ? TC["--screen-base"] : sf.kind === "riser" || sf.kind === "stage" ? TC["--riser-base"] : S.look.col !== "theme" ? LCOL.set(S.look.col) : TC["--wall-base"];
+      const br = base.r, bg = base.g, bb = base.b;
+      const col = sf.col;
+      const g = sf.gain / PI;
+      for (let i = 0; i < sf.N; i++) {
+        let r = br, gg = bg, b = bb;
+        const c = sf.cnt[i];
+        if (S.view === "lum") {
+          if (c > 0) {
+            const val = S.lumUnit === "lux" ? sf.E[i] : sf.E[i] * g;
+            const t = tFor(val);
+            const cc = ramp(t);
+            r = cc[0];
+            gg = cc[1];
+            b = cc[2];
+          }
+        } else if (S.view === "real") {
+          const Lv = sf.E[i] * g + S.ambient * g;
+          const k = 1 - Math.exp(-Lv / 120);
+          r = br * 0.35 + (1 - br * 0.35) * k;
+          gg = bg * 0.35 + (1 - bg * 0.35) * k;
+          b = bb * 0.35 + (0.97 - bb * 0.35) * k;
+        } else if (S.view === "overlap") {
+          if (c > 0) {
+            const o = OVC[Math.min(c, 4)];
+            r = o[0];
+            gg = o[1];
+            b = o[2];
+          }
+        } else if (S.view === "edges") {
+          if (c > 0 && sf.src[i] >= 0) {
+            const pc = PCOL[sf.src[i]];
+            const k = c > 1 ? 0.5 : 0.26;
+            r = br + (pc.r - br) * k;
+            gg = bg + (pc.g - bg) * k;
+            b = bb + (pc.b - bb) * k;
+          }
+        } else if (S.view === "content") {
+          r = br * 0.3;
+          gg = bg * 0.3;
+          b = bb * 0.3;
+        } else if (S.view === "source") {
+          if (c > 0 && sf.src[i] >= 0) {
+            const pc = new THREE.Color(S.projectors[sf.src[i]].color);
+            const k = c > 1 ? 1 : 0.8;
+            r = pc.r * k;
+            gg = pc.g * k;
+            b = pc.b * k;
+          }
+        }
+        if (sf.sh[i] && S.view !== "real" && S.view !== "content") {
+          r = r * 0.55 + 0;
+          gg = gg * 0.55;
+          b = b * 0.55;
+          if (c === 0) {
+            r = br * 0.5;
+            gg = bg * 0.5;
+            b = bb * 0.5;
+          }
+        }
+        col[i * 3] = r;
+        col[i * 3 + 1] = gg;
+        col[i * 3 + 2] = b;
+      }
+      sf.mesh.geometry.attributes.color.needsUpdate = true;
+      const mesh = sf.mesh;
+      if (!mesh.userData.mat0) mesh.userData.mat0 = mesh.material;
+      const two = mesh.userData.mat0.side === THREE.DoubleSide, cv = S.view === "content" && sf.W0;
+      mesh.material = isVenueSurf(sf) ? VMAT[(cv ? "c" : "") + (two ? "double" : "front")] : cv ? two ? CMAT.double : CMAT.front : mesh.userData.mat0;
+    }
+    applyLook();
+    drawLegend();
+  }
+
+  // src/scene/look.js
+  var CMAT;
+  var VMAT;
+  function initLook() {
+    CMAT = { front: cMat(THREE.FrontSide), double: cMat(THREE.DoubleSide) };
+    VMAT = {
+      front: cMat(THREE.FrontSide, { venue: true, content: false }),
+      double: cMat(THREE.DoubleSide, { venue: true, content: false }),
+      cfront: cMat(THREE.FrontSide, { venue: true }),
+      cdouble: cMat(THREE.DoubleSide, { venue: true })
+    };
+  }
+  var RAMP = [[0, [24, 18, 66]], [0.2, [72, 38, 138]], [0.42, [160, 48, 140]], [0.62, [230, 86, 62]], [0.82, [248, 166, 58]], [1, [253, 244, 180]]];
+  function ramp(t) {
+    t = clamp(t, 0, 1);
+    for (let i = 1; i < RAMP.length; i++) {
+      if (t <= RAMP[i][0]) {
+        const [t0, c0] = RAMP[i - 1], [t1, c1] = RAMP[i];
+        const f = (t - t0) / (t1 - t0);
+        return [c0[0] + (c1[0] - c0[0]) * f, c0[1] + (c1[1] - c0[1]) * f, c0[2] + (c1[2] - c0[2]) * f].map((v) => v / 255);
+      }
+    }
+    return RAMP[RAMP.length - 1][1].map((v) => v / 255);
+  }
+  function scaleRange() {
+    return S.lumUnit === "lux" ? [3, 3e3] : [1, 1e3];
+  }
+  function tFor(val) {
+    const [a, b] = scaleRange();
+    return val <= 0 ? 0 : (Math.log10(val) - Math.log10(a)) / (Math.log10(b) - Math.log10(a));
+  }
+  var LUNI = { AL: { value: 1 }, PAT: { value: 0 }, GS: { value: 1 }, SH: { value: 0 } };
+  function cMat(side, { venue = false, content = true } = {}) {
+    let f = "";
+    if (content) for (let k = 0; k < CMAX; k++) {
+      const w = (k < 4 ? "vW0." : "vW1.") + "xyzw"[k % 4];
+      f += `  if(${w}>0.){vec3 d=vPos-PL[${k}];float z=dot(d,PF[${k}]);if(z>0.){vec3 hk=PH[${k}]*vec3(vec2(dot(d,PR[${k}]),dot(d,PU[${k}]))/z-PG[${k}].xy,1.);vec2 uv=hk.xy/max(hk.z,1e-6)/PG[${k}].zw*PA[${k}].xy*PA[${k}].z+.5;if(hk.z<=0.)uv=vec2(-1.);
+    if(uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.)c+=texture2D(T[${k}],uv).rgb*${w}*EXP;}}
+`;
+    }
+    const vf = venue ? `vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos)));vec3 an=abs(n);float vf=mix(1.,.58+.42*abs(dot(n,vec3(.36,.82,.44))),SH);
+  if(PAT>.5){vec3 p=vPos/GS;
+    if(PAT<1.5){vec3 d=abs(fract(p+.5)-.5)/max(fwidth(p),vec3(1e-4));float l=9.;if(an.x<.9)l=min(l,d.x);if(an.y<.9)l=min(l,d.y);if(an.z<.9)l=min(l,d.z);vf*=mix(.6,1.,clamp(l-.6,0.,1.));}
+    else{vec3 q=floor(p-n*.01);vf*=mod(q.x+q.y+q.z,2.)<.5?.82:1.;}}
+  c*=vf;
+` : "";
+    const m = new THREE.ShaderMaterial({
+      uniforms: venue ? { ...CUNI, ...LUNI } : CUNI,
+      vertexColors: true,
+      side,
+      clipping: venue,
+      extensions: { derivatives: venue },
+      vertexShader: `attribute vec4 cw0;attribute vec4 cw1;varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
+#include <clipping_planes_pars_vertex>
+void main(){vW0=cw0;vW1=cw1;vCol=color;vec4 wp=modelMatrix*vec4(position,1.);vPos=wp.xyz;vec4 mvPosition=viewMatrix*wp;gl_Position=projectionMatrix*mvPosition;
+#include <clipping_planes_vertex>
+}`,
+      fragmentShader: `uniform float EXP;uniform sampler2D T[${CMAX}];uniform vec3 PL[${CMAX}];uniform vec3 PR[${CMAX}];uniform vec3 PU[${CMAX}];uniform vec3 PF[${CMAX}];uniform vec4 PG[${CMAX}];uniform vec4 PA[${CMAX}];uniform mat3 PH[${CMAX}];
+uniform float AL;uniform float PAT;uniform float GS;uniform float SH;
+varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
+#include <clipping_planes_pars_fragment>
+void main(){
+#include <clipping_planes_fragment>
+vec3 c=vCol;
+${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
+    });
+    m.userData.shared = true;
+    return m;
+  }
+  var LOOK_COLS = [["theme", "Theme grey"], ["#CBB89D", "Warm sand"], ["#9FB4CC", "Cool blue"], ["#A9BBA2", "Sage"], ["#E9E6DF", "Off-white"], ["#5B6068", "Charcoal"]];
+  var LOOK_PRESETS = [
+    ["Plain", { col: "theme", shade: false, style: "solid", pat: "none", edges: true }],
+    ["Clay", { col: "#CBB89D", shade: true, style: "solid", pat: "none", edges: true }],
+    ["Blueprint", { col: "#9FB4CC", shade: true, style: "solid", pat: "grid", edges: true }],
+    ["See-through", { col: "theme", shade: true, style: "ghost", pat: "none", edges: true }],
+    ["Lines only", { col: "theme", shade: false, style: "lines", pat: "none", edges: true }]
+  ];
+  function isVenueSurf(sf) {
+    return sf.kind === "room" || sf.kind === "stage" || !!sf.isModel;
+  }
+  function applyLook() {
+    const L = S.look, see = L.style !== "solid";
+    LUNI.AL.value = L.style === "lines" ? 0.05 : L.style === "ghost" ? clamp(+L.op || 0.45, 0.05, 0.95) : 1;
+    LUNI.SH.value = L.shade ? 1 : 0;
+    LUNI.PAT.value = L.pat === "grid" ? 1 : L.pat === "check" ? 2 : 0;
+    LUNI.GS.value = Math.max(0.05, +L.gs || 1);
+    const cp = modelCutPlanes();
+    Object.values(VMAT).forEach((m) => {
+      m.transparent = see;
+      m.depthWrite = !see;
+      m.clippingPlanes = cp;
+    });
+    G.aux.children.forEach((o) => {
+      if (!o.userData.vedge) return;
+      o.material.visible = !!L.edges || L.style === "lines";
+      o.material.opacity = L.style === "solid" ? 0.55 : 1;
+      o.material.transparent = true;
+      if (L.style === "lines") o.material.color.copy(TC["--ink"]);
+      else o.material.color.copy(TC["--edge"]);
+    });
+  }
+
+  // src/scene/model.js
   var RAWMODEL = null;
   var MODELGEO = null;
   var BVH = null;
   var HF = null;
   var MODELFILE = null;
-  var MODELMSG = "";
   var UNIT_M = { m: 1, cm: 0.01, mm: 1e-3, in: 0.0254, ft: 0.3048 };
   function rebuildModel() {
     MODELGEO = null;
@@ -2189,7 +2803,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     let total = 0;
     names.forEach((n) => total += groups[n].length / 9);
     if (!total) {
-      MODELMSG = "The file loaded but contained no faces.";
+      setMODELMSG("The file loaded but contained no faces.");
       return;
     }
     const tris = new Float32Array(total * 9), tg = new Int32Array(total);
@@ -2217,7 +2831,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     MODELGEO = { tris, tg, names, mn, size: [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]], count: total };
     BVH = buildBVH(tris, tg);
     buildHF();
-    MODELMSG = "";
+    setMODELMSG("");
   }
   function buildBVH(tris, tg) {
     const n = tris.length / 9;
@@ -2502,13 +3116,13 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     await loadModelData(name, ext, data, true);
   }
   async function loadModelData(name, ext, data, fresh) {
-    MODELMSG = "Reading " + name + "…";
+    setMODELMSG("Reading " + name + "…");
     updateReadouts();
     try {
       RAWMODEL = await parseModelFile(name, ext, data);
     } catch (e) {
       RAWMODEL = null;
-      MODELMSG = e.message || String(e);
+      setMODELMSG(e.message || String(e));
       toast(MODELMSG);
       render();
       return;
@@ -2603,736 +3217,656 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     c.append(el("p", "note", "People, projectors, screens and risers stand on the highest model surface below the floor search height. Raise it to put them on a mezzanine or balcony; lower it if they land on a table. The section cut only hides geometry in the view so you can see inside; it still blocks and receives light."));
     panel.append(c);
   }
-  var thOcc = [];
-  function buildTheatre(rs) {
-    const g = thG(), t = g.t, cx = g.cx, hw = t.houseW / 2, sw = t.stageW / 2, pw = g.pw / 2, aw = g.aw / 2, Hs = t.stageH;
-    thOcc = [];
-    const n = (a) => clamp(Math.round(a / rs), 4, 90);
-    const rect = (key, lab, kind, o, a, b, nrm, gain, occ) => {
-      const la = a.length(), lb = b.length();
-      if (la < 0.02 || lb < 0.02) return;
-      surfaces.push(makeSurface("th:" + key, kind, lab, n(la), n(lb), (u, v) => ({ p: o.clone().addScaledVector(a, u).addScaledVector(b, v), n: nrm }), gain, null, "th:" + key, null));
-      if (occ) thOcc.push({ key: "th:" + key, o, a, b });
-    };
-    const zP = g.zP, zA = g.zA, L = g.L, fly = Math.max(t.flyH, Hs + t.proH + 0.5), hh = Math.max(t.houseH, Hs + t.proH + 0.3);
-    rect("stage", "Stage floor", "stage", V(cx - sw, Hs, 0), V(t.stageW, 0, 0), V(0, 0, zP), V(0, 1, 0), t.stageGain, true);
-    if (t.apron > 0) {
-      rect("apron", "Apron", "stage", V(cx - aw, Hs, zP), V(g.aw, 0, 0), V(0, 0, t.apron), V(0, 1, 0), t.stageGain, true);
-      rect("apronF", "Apron front", "stage", V(cx - aw, 0, zA), V(g.aw, 0, 0), V(0, Hs, 0), V(0, 0, 1), t.stageGain, true);
-      rect("pit", "House floor by apron", "room", V(cx - hw, 0, zP), V(t.houseW, 0, 0), V(0, 0, t.apron), V(0, 1, 0), t.wallGain, false);
-    } else rect("stageF", "Stage front", "stage", V(cx - pw, 0, zP), V(g.pw, 0, 0), V(0, Hs, 0), V(0, 0, 1), t.stageGain, true);
-    rect("cyc", "Upstage wall / cyc", "room", V(cx - sw, Hs, 0), V(t.stageW, 0, 0), V(0, fly - Hs, 0), V(0, 0, 1), t.cycGain, false);
-    rect("sl", "Stage left wall", "room", V(cx - sw, Hs, 0), V(0, 0, zP), V(0, fly - Hs, 0), V(1, 0, 0), t.wallGain, false);
-    rect("sr", "Stage right wall", "room", V(cx + sw, Hs, zP), V(0, 0, -zP), V(0, fly - Hs, 0), V(-1, 0, 0), t.wallGain, false);
-    rect("flyc", "Fly tower ceiling", "room", V(cx - sw, fly, 0), V(t.stageW, 0, 0), V(0, 0, zP), V(0, -1, 0), t.wallGain, false);
-    rect("proL", "Proscenium wall (left)", "room", V(cx - hw, 0, zP), V(hw - pw, 0, 0), V(0, hh, 0), V(0, 0, 1), t.wallGain, true);
-    rect("proR", "Proscenium wall (right)", "room", V(cx + pw, 0, zP), V(hw - pw, 0, 0), V(0, hh, 0), V(0, 0, 1), t.wallGain, true);
-    rect("proH", "Proscenium header", "room", V(cx - pw, Hs + t.proH, zP), V(g.pw, 0, 0), V(0, hh - Hs - t.proH, 0), V(0, 0, 1), t.wallGain, true);
-    rect("hf", "House floor (raked)", "room", V(cx - hw, 0, zA), V(t.houseW, 0, 0), V(0, g.rake * t.houseL, t.houseL), V(0, 1, -g.rake).normalize(), t.wallGain, false);
-    const top = hh + g.rake * t.houseL * 0;
-    rect("hl", "House left wall", "room", V(cx - hw, 0, zP), V(0, 0, L - zP), V(0, hh, 0), V(1, 0, 0), t.wallGain, false);
-    rect("hr", "House right wall", "room", V(cx + hw, 0, L), V(0, 0, zP - L), V(0, hh, 0), V(-1, 0, 0), t.wallGain, false);
-    rect("hb", "House back wall", "room", V(cx + hw, 0, L), V(-t.houseW, 0, 0), V(0, hh, 0), V(0, 0, -1), t.wallGain, false);
-    rect("hc", "House ceiling", "room", V(cx - hw, hh, zP), V(t.houseW, 0, 0), V(0, 0, L - zP), V(0, -1, 0), t.wallGain, false);
-    if (t.bal) {
-      const zB = g.zB, bh = t.balH;
-      rect("balU", "Balcony underside", "room", V(cx - hw, bh - 0.4, zB), V(t.houseW, 0, 0), V(0, 0, t.balD), V(0, -1, 0), t.wallGain, true);
-      rect("balT", "Balcony floor", "room", V(cx - hw, bh, zB), V(t.houseW, 0, 0), V(0, 0, t.balD), V(0, 1, 0), t.wallGain, true);
-      rect("balF", "Balcony front (fascia)", "room", V(cx + hw, bh - 0.4, zB), V(-t.houseW, 0, 0), V(0, 1.45, 0), V(0, 0, -1), t.wallGain, true);
-    }
-    const pts = [];
-    const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    const po = [V(cx - pw, Hs, zP + 0.01), V(cx + pw, Hs, zP + 0.01), V(cx + pw, Hs + t.proH, zP + 0.01), V(cx - pw, Hs + t.proH, zP + 0.01)];
-    po.forEach((p, i) => seg(p, po[(i + 1) % 4]));
-    seg(V(cx - aw, Hs + 0.01, zA), V(cx + aw, Hs + 0.01, zA));
-    seg(V(cx - sw, Hs + 0.01, 0), V(cx - sw, Hs + 0.01, zP));
-    seg(V(cx + sw, Hs + 0.01, 0), V(cx + sw, Hs + 0.01, zP));
-    [[cx - hw, 0], [cx + hw, 0]].forEach(([x]) => {
-      seg(V(x, 0, zP), V(x, 0, L));
-      seg(V(x, hh, zP), V(x, hh, L));
-    });
-    seg(V(cx - hw, hh, L), V(cx + hw, hh, L));
-    seg(V(cx - hw, 0, L), V(cx + hw, 0, L));
-    seg(V(cx - sw, fly, 0), V(cx + sw, fly, 0));
-    seg(V(cx - sw, fly, zP), V(cx + sw, fly, zP));
-    seg(V(cx - sw, fly, 0), V(cx - sw, fly, zP));
-    seg(V(cx + sw, fly, 0), V(cx + sw, fly, zP));
-    if (t.bal) {
-      seg(V(cx - hw, t.balH + 1.05, g.zB), V(cx + hw, t.balH + 1.05, g.zB));
-      seg(V(cx - hw, t.balH - 0.4, g.zB), V(cx + hw, t.balH - 0.4, g.zB));
-    }
-    G.aux.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: TC["--edge"] })));
-    const z0 = zA + t.seatFront, z1 = Math.min(z0 + t.seatD, t.bal ? L : L), x0 = cx - t.seatW / 2, x1 = cx + t.seatW / 2, y = (z) => (z - zA) * g.rake + 0.02;
-    const sp = [V(x0, y(z0), z0), V(x1, y(z0), z0), V(x1, y(z1), z1), V(x0, y(z1), z1)];
-    const sq = [];
-    sp.forEach((p, i) => {
-      const q = sp[(i + 1) % 4];
-      sq.push(p, q);
-    });
-    const sl = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineDashedMaterial({ color: TC["--accent"], dashSize: 0.4, gapSize: 0.25 }));
-    sl.computeLineDistances();
-    G.aux.add(sl);
+
+  // src/scene/geometry.js
+  var V = (x, y, z) => new THREE.Vector3(x, y, z);
+  function slope() {
+    return S.mode === "outdoor" && S.site.run > 0 ? S.site.rise / S.site.run : 0;
   }
-  function buildOccluders() {
-    setQuads([]);
-    if (S.mode === "theatre") for (const q of thOcc) {
-      const nn = q.a.clone().cross(q.b);
-      quads.push({ owner: q.key, ox: q.o.x, oy: q.o.y, oz: q.o.z, ax: q.a.x, ay: q.a.y, az: q.a.z, bx: q.b.x, by: q.b.y, bz: q.b.z, nx: nn.x, ny: nn.y, nz: nn.z, aa: q.a.lengthSq(), bb: q.b.lengthSq() });
+  function thG() {
+    const t = S.th;
+    const W = Math.max(t.houseW, t.stageW);
+    const pw = Math.min(t.proW, t.houseW - 0.4, t.stageW - 0.4);
+    const aw = clamp(t.apronW, pw, t.houseW);
+    const zP = t.stageD, zA = t.stageD + t.apron, L = zA + t.houseL;
+    return { t, W, cx: W / 2, pw, aw, zP, zA, L, rake: t.run > 0 ? t.rise / t.run : 0, zB: L - t.balD, H: Math.max(t.houseH, t.flyH) };
+  }
+  function siteDims() {
+    if (S.mode === "model") {
+      return MODELGEO ? { W: Math.max(1, MODELGEO.size[0]), L: Math.max(1, MODELGEO.size[2]) } : { W: 10, L: 10 };
     }
-    for (const s of S.screens) {
-      const M = screenMatrix(s);
-      const K = segsOf(arcOf(s)), J = segsOf(arcVOf(s));
-      for (let k = 0; k < K; k++) for (let j = 0; j < J; j++) {
-        const o = screenWorld(s, k / K, j / J, M).p, p1 = screenWorld(s, (k + 1) / K, j / J, M).p, p2 = screenWorld(s, k / K, (j + 1) / J, M).p;
-        const a = p1.clone().sub(o), b = p2.clone().sub(o), n = a.clone().cross(b);
-        quads.push({ owner: "scr:" + s.id, ox: o.x, oy: o.y, oz: o.z, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: n.x, ny: n.y, nz: n.z, aa: a.lengthSq(), bb: b.lengthSq() });
+    if (S.mode === "theatre") {
+      const g = thG();
+      return { W: g.W, L: g.L };
+    }
+    return S.mode === "outdoor" ? { W: S.site.W, L: S.site.L } : { W: S.room.W, L: S.room.L };
+  }
+  function groundY(x, z) {
+    if (S.mode === "model") return modelGround(x, z);
+    if (S.mode === "theatre") {
+      const g = thG(), t = g.t;
+      if (z <= g.zA) {
+        const hw = z <= g.zP ? t.stageW / 2 : g.aw / 2;
+        if (Math.abs(x - g.cx) <= hw) return t.stageH;
       }
+      return Math.max(0, z - g.zA) * g.rake;
     }
-    for (const r of S.risers || []) {
-      const M = riserMatrix(r);
-      for (const f of riserFaces(r)) {
-        const fn = f[4];
-        const o = V(...fn(0, 0)).applyMatrix4(M), p1 = V(...fn(1, 0)).applyMatrix4(M), p2 = V(...fn(0, 1)).applyMatrix4(M);
-        const a = p1.clone().sub(o), b = p2.clone().sub(o), n = a.clone().cross(b);
-        quads.push({ owner: "rs:" + r.id, ox: o.x, oy: o.y, oz: o.z, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, nx: n.x, ny: n.y, nz: n.z, aa: a.lengthSq(), bb: b.lengthSq() });
-      }
-    }
+    if (S.mode !== "outdoor") return 0;
+    const s = slope(), d = S.site.dir * D2R, { W, L } = siteDims();
+    return s * ((x - W / 2) * Math.sin(d) + (z - L / 2) * Math.cos(d));
   }
-  function buildObjects() {
-    disposeGroup(G.objs);
-    setPickables(pickables.filter((m) => m.userData.surfKey));
-    buildGuides();
-    for (const p of S.projectors) {
-      const g = new THREE.Group();
-      const [bw, bh, bd] = projBody(p);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), new THREE.MeshLambertMaterial({ color: new THREE.Color(p.color), transparent: !p.on, opacity: p.on ? 1 : 0.35 }));
-      body.position.set(0, 0, bd / 2);
-      g.add(body);
-      const lensM = new THREE.Mesh(new THREE.CylinderGeometry(bh * 0.33, bh * 0.38, 0.12, 20), new THREE.MeshLambertMaterial({ color: 2236962 }));
-      lensM.rotation.x = PI / 2;
-      lensM.position.set(0, 0, -0.05);
-      g.add(lensM);
-      const L = lensPos(p);
-      g.position.copy(L);
-      g.rotation.set(p.pitch * D2R, p.yaw * D2R, p.roll * D2R, "YXZ");
-      body.userData.pick = { kind: "proj", id: p.id };
-      pickables.push(body);
-      const gy = groundY(p.x, p.z);
-      const lg = new THREE.BufferGeometry().setFromPoints([V(p.x, gy, p.z), V(p.x, L.y, p.z)]);
-      G.objs.add(new THREE.Line(lg, new THREE.LineDashedMaterial({ color: TC["--edge"], dashSize: 0.15, gapSize: 0.1 })).computeLineDistances());
-      G.objs.add(g);
-      if (S.sel && S.sel.id === p.id) {
-        g.updateMatrixWorld(true);
-        G.objs.add(new THREE.BoxHelper(body, TC["--accent"]));
-      }
-    }
-    const ss = S.sel && S.sel.kind === "scr" && S.screens.find((s) => s.id === S.sel.id);
-    if (ss) {
-      const M = screenMatrix(ss);
-      const pts = [];
-      const K = arcOf(ss) ? 64 : 1, J = arcVOf(ss) ? 64 : 1;
-      for (let k = 0; k <= K; k++) pts.push(screenWorld(ss, k / K, 0, M).p);
-      for (let j = 1; j <= J; j++) pts.push(screenWorld(ss, 1, j / J, M).p);
-      for (let k = K - 1; k >= 0; k--) pts.push(screenWorld(ss, k / K, 1, M).p);
-      for (let j = J - 1; j >= 0; j--) pts.push(screenWorld(ss, 0, j / J, M).p);
-      const n = screenWorld(ss, 0.5, 0.5, M).n.multiplyScalar(0.03);
-      pts.forEach((p) => p.add(n));
-      G.objs.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: TC["--accent"] })));
-    }
-    const sr = S.sel && S.sel.kind === "rsr" && (S.risers || []).find((r) => r.id === S.sel.id);
-    if (sr) {
-      const bx = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sr.w + 0.02, sr.h + 0.02, sr.d + 0.02)), new THREE.LineBasicMaterial({ color: TC["--accent"] }));
-      bx.applyMatrix4(new THREE.Matrix4().makeTranslation(0, sr.h / 2, 0));
-      bx.applyMatrix4(riserMatrix(sr));
-      G.objs.add(bx);
-    }
-    for (const h of S.people) {
-      const t = PT[h.type] || PT.standing;
-      const H = personH(h);
-      const r = t.r;
-      const g = new THREE.Group();
-      const selP = S.sel && S.sel.id === h.id;
-      const mat = new THREE.MeshLambertMaterial({ color: selP ? TC["--accent"] : TC["--person"] });
-      const pmat = new THREE.MeshLambertMaterial({ color: TC["--prop"] });
-      const smat = new THREE.MeshLambertMaterial({ color: TC["--edge"] });
-      const headR = Math.min(0.11, H * 0.08);
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 0.9, H - headR * 2.2, 14), mat);
-      body.position.y = (H - headR * 2.2) / 2;
-      body.scale.z = 0.7;
-      g.add(body);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 14, 10), mat);
-      head.position.y = H - headR;
-      g.add(head);
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.5, headR * 1.3, 8), smat);
-      nose.rotation.x = PI / 2;
-      nose.position.set(0, H - headR * 1.05, headR * 1.35);
-      g.add(nose);
-      if (t.seat === "chair") {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), smat);
-        c.position.set(0, 0.225, -0.12);
-        g.add(c);
-      }
-      if (t.seat === "stool") {
-        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.5, 14), smat);
-        c.position.set(0, 0.25, -0.1);
-        g.add(c);
-      }
-      if (t.seat === "wheel") {
-        const w = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 8, 24), smat);
-        w.rotation.y = PI / 2;
-        w.position.set(r * 0.9, 0.3, 0);
-        g.add(w);
-        const w2 = w.clone();
-        w2.position.x = -r * 0.9;
-        g.add(w2);
-      }
-      if (h.type === "arms") {
-        const a = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 8), mat);
-        a.position.set(0.18, H - 0.35, 0);
-        g.add(a);
-        const a2 = a.clone();
-        a2.position.x = -0.18;
-        g.add(a2);
-      }
-      (t.props || []).forEach((pr) => {
-        const a = V(pr[0], pr[1], pr[2]), b = V(pr[3], pr[4], pr[5]);
-        const len = Math.max(0.01, a.distanceTo(b));
-        const thin = pr[6] < 0.06 && Math.abs(pr[1] - pr[4]) < 0.01;
-        const m = thin ? new THREE.Mesh(new THREE.CylinderGeometry(len / 2, len / 2, 0.015, 24), pmat) : new THREE.Mesh(new THREE.CylinderGeometry(pr[6], pr[6], len, 16), pr[6] < 0.05 ? smat : pmat);
-        m.position.copy(a.clone().add(b).multiplyScalar(0.5));
-        if (!thin) m.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-        g.add(m);
-      });
-      g.position.set(h.x, personBase(h), h.z);
-      g.rotation.y = (h.yaw || 0) * D2R;
-      g.traverse((o) => {
-        if (o.isMesh) {
-          o.userData.pick = { kind: "ppl", id: h.id };
-          pickables.push(o);
-        }
-      });
-      G.objs.add(g);
-    }
+  function onBalcony(x, z, lvl) {
+    if (S.mode !== "theatre" || lvl !== "balcony" || !S.th.bal) return false;
+    const g = thG();
+    return z >= g.zB - 1e-6 && Math.abs(x - g.cx) <= S.th.houseW / 2;
   }
-  function personH(h) {
-    const t = PT[h.type] || PT.standing;
-    return h.hh ? h.hh : t.h;
+  function baseAt(x, z, lvl) {
+    return onBalcony(x, z, lvl) ? S.th.balH : groundY(x, z);
   }
-  var PJ = [];
-  var stats = { scr: {}, proj: {}, warn: [] };
-  function prep() {
-    return S.projectors.map((p, k) => projectorOptics(p, k, {
-      model: modelOf2(p),
-      lens: lensOf2(p),
-      range: lensRange2(p),
-      contentAspect: p.content === "native" ? null : aspectVal(p.content),
-      L: lensPos(p),
-      basis: projBasis(p),
-      derate: S.derate,
-      uniformity: S.uniformity
-    }));
+  function lensPos(p) {
+    return V(p.x, baseAt(p.x, p.z, p.lvl) + p.h, p.z);
   }
-  var CAPS = [];
-  function buildCaps() {
-    CAPS = buildCapsules(S.people, { PT, personH, personBase });
+  function projBasis(p) {
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(p.pitch * D2R, p.yaw * D2R, p.roll * D2R, "YXZ"));
+    const e = m.elements;
+    return { r: V(e[0], e[1], e[2]), u: V(e[4], e[5], e[6]), f: V(-e[8], -e[9], -e[10]) };
   }
-  function ksApply(q, meshes) {
-    const hit = castRay(q.L, q.f.clone().addScaledVector(q.r, q.cx).addScaledVector(q.u, q.cy).normalize(), meshes);
-    const sf = hit ? surfaces.find((s) => s.key === hit.key) : null;
-    applyKeystone(q, hit, sf ? { label: sf.label, curved: !!(sf.kind === "screen" && sf.ref && sf.ref.type === "curved") } : null);
-  }
-  function ksReadout(q) {
-    const k = q && q.ks;
-    if (!k) return "";
-    if (k.state === "nohit") return "<dt>Keystone</dt><dd>The centre of the picture doesn’t land on a surface.</dd>";
-    const sp = k.spec, sq = k.need.v < 1 && k.need.h < 1, rows = [];
-    rows.push(`<dt>Needed</dt><dd>${sq ? "none: square to the " + esc(k.surf) : `${k.need.v.toFixed(1)}° vertical, ${k.need.h.toFixed(1)}° horizontal (on the ${esc(k.surf)})`}</dd>`);
-    const url = sp && sp.src && (sp.src.match(/https?:\/\/[^\s;,)]+/) || [])[0];
-    rows.push(`<dt>This model</dt><dd>${esc(ksSpecText(sp))}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener" title="${esc((sp.t || "") + (sp.src !== url ? " — " + sp.src : ""))}">source</a>` : sp && sp.src ? ` · <span class="muted" title="${esc(sp.t || "")}">${esc(sp.src)}</span>` : ""}</dd>`);
-    if (k.on) {
-      const px = contentPx(q), py = Math.round(px * q.Hc / q.Wc), sc = Math.sqrt(k.use || 0);
-      const res = k.state === "ok" ? `<span class="ok">Square</span> on the ${esc(k.surf)}. The picture uses ${pct(k.use)} of the chip, about ${Math.round(px * sc)} × ${Math.round(py * sc)} of ${px} × ${py} px.` : k.state === "capped" ? `<span class="warn">Partly corrected</span>: the projector stops at ${k.got.v.toFixed(0)}° vertical${sp && sp.m === "1D" ? " and can’t correct sideways" : `, ${k.got.h.toFixed(0)}° horizontal`}, so the picture is still a little keystoned. Uses ${pct(k.use)} of the chip.` : k.state === "curved" ? '<span class="warn">Not applied</span>: keystone can only square a picture on a flat surface. A curved screen needs warp mapping from a media server or the projector’s warp tools.' : k.state === "none" ? '<span class="bad">Not possible</span>: this projector has no keystone correction. Square it up or use lens shift.' : k.state === "edge" ? '<span class="warn">Not applied</span>: the picture runs off the surface at this angle. Aim closer to square first.' : "";
-      rows.push(`<dt>Result</dt><dd>${res}</dd>`);
-    }
-    return rows.join("");
-  }
-  function ksText(q) {
-    const k = q.ks;
-    if (!k || k.state === "nohit") return "";
-    const sq = k.need.v < 1 && k.need.h < 1;
-    const need = sq ? `Square to the ${esc(k.surf)}: no keystone needed.` : `Meets the ${esc(k.surf)} ${k.need.v.toFixed(1)}° off vertically and ${k.need.h.toFixed(1)}° sideways.`;
-    return need;
-  }
-  function compute() {
-    const t0 = performance.now();
-    PJ = prep();
-    buildCaps();
-    {
-      const ms = rayBegin();
-      PJ.forEach((q) => {
-        if (q.on) ksApply(q, ms);
-      });
-      rayEnd(ms);
-    }
-    const cview = S.view === "content";
-    CSLOT = cview ? PJ.map((q, k) => k).filter((k) => PJ[k].on).slice(0, CMAX) : [];
-    const slotOf = new Int8Array(PJ.length).fill(-1);
-    CSLOT.forEach((k, j) => slotOf[k] = j);
-    const { pAcc, shadowBy } = illuminate(
-      surfaces,
-      PJ,
-      { quads, caps: CAPS, bvhTrace: BVH && S.mode === "model" ? bvhTrace : null },
-      { target: S.target, peopleCount: S.people.length, slotOf, contentView: cview },
-      cview ? contentAttrs : null
-    );
-    const amb = S.ambient;
-    stats = { scr: {}, proj: {}, warn: [], ms: 0 };
-    for (const sf of surfaces) {
-      if (sf.kind !== "screen") continue;
-      stats.scr[sf.ref.id] = screenStats(sf, amb, shadowBy[sf.key]);
-    }
-    if (cview) {
-      const top = Math.max(S.target, ...Object.values(stats.scr).map((x) => x.avg));
-      CUNI.EXP.value = S.target / top;
-      CEXPN = top;
-      contentUniforms();
-    }
-    const meshes = rayBegin();
-    PJ.forEach((q, k) => {
-      const hit = castRay(q.L, q.f.clone().add(q.r.clone().multiplyScalar(q.cx)).add(q.u.clone().multiplyScalar(q.cy)).normalize(), meshes);
-      let tgt = null, dist = null, key = null;
-      if (hit) {
-        key = hit.key;
-        tgt = surfaces.find((s) => s.key === key);
-        dist = hit.distance;
-      }
-      if (q.p.target !== "auto") {
-        const s2 = surfaces.find((s) => s.key === "scr:" + q.p.target);
-        if (s2) {
-          tgt = s2;
-          key = s2.key;
-        }
-      }
-      const a = key ? pAcc[k][key] : null;
-      let avg = projectorAverage(a, tgt);
-      let key2 = null;
-      if (hit) {
-        const n = hit.n;
-        key2 = Math.acos(clamp(Math.abs(n.dot(q.f)), 0, 1)) / D2R;
-      }
-      stats.proj[q.p.id] = { q, tgt, dist, avg, keystone: key2, hit, cov: tgt && a ? a.n / tgt.N : 0 };
-    });
-    rayEnd(meshes);
-    const inBeam = {};
-    S.people.forEach((h, i) => {
-      const H = personH(h);
-      const eye = V(h.x, personBase(h) + H - 0.11, h.z);
-      const cr = crowdOf(h);
-      PJ.forEach((q) => {
-        if (!q.on) return;
-        const d = eye.clone().sub(q.L);
-        const z = d.dot(q.f);
-        if (z < 0.05) return;
-        const xn = d.dot(q.r) / z - q.cx, yn = d.dot(q.u) / z - q.cy;
-        if (Math.abs(xn) <= q.Wc / 2 && Math.abs(yn) <= q.Hc / 2) {
-          const sp = stats.proj[q.p.id];
-          if (sp && sp.dist && z > sp.dist) return;
-          if (cr) {
-            const k = cr.id + "|" + q.p.id, g = inBeam[k] || (inBeam[k] = { c: cr, q, n: 0, near: Infinity });
-            g.n++;
-            g.near = Math.min(g.near, d.length());
-            return;
-          }
-          stats.warn.push({ lvl: "bad", t: `${personLabel(h, i)} stands in the beam of ${q.p.name} with eyes ${fmtLen(d.length())} from the lens. They will see straight into the lens and cast a head shadow.` });
-        }
-      });
-    });
-    Object.values(inBeam).forEach((g) => stats.warn.push({ lvl: "bad", t: `${g.n} ${g.n === 1 ? "person" : "people"} in ${g.c.name} ${g.n === 1 ? "has their" : "have their"} eyes in the beam of ${g.q.p.name} (nearest ${fmtLen(g.near)} from the lens). They will see straight into the lens and cast head shadows.` }));
-    stats.ms = performance.now() - t0;
-    paint();
-    buildBeams();
-    buildOutlines();
-  }
-  function personLabel(h, i) {
-    return `${(PT[h.type] || PT.standing).label} #${i + 1}`;
-  }
-  var RAMP = [[0, [24, 18, 66]], [0.2, [72, 38, 138]], [0.42, [160, 48, 140]], [0.62, [230, 86, 62]], [0.82, [248, 166, 58]], [1, [253, 244, 180]]];
-  function ramp(t) {
-    t = clamp(t, 0, 1);
-    for (let i = 1; i < RAMP.length; i++) {
-      if (t <= RAMP[i][0]) {
-        const [t0, c0] = RAMP[i - 1], [t1, c1] = RAMP[i];
-        const f = (t - t0) / (t1 - t0);
-        return [c0[0] + (c1[0] - c0[0]) * f, c0[1] + (c1[1] - c0[1]) * f, c0[2] + (c1[2] - c0[2]) * f].map((v) => v / 255);
-      }
-    }
-    return RAMP[RAMP.length - 1][1].map((v) => v / 255);
-  }
-  function scaleRange() {
-    return S.lumUnit === "lux" ? [3, 3e3] : [1, 1e3];
-  }
-  function tFor(val) {
-    const [a, b] = scaleRange();
-    return val <= 0 ? 0 : (Math.log10(val) - Math.log10(a)) / (Math.log10(b) - Math.log10(a));
-  }
-  var CMAX = 8;
-  var IMGS = {};
-  var CSLOT = [];
-  var CEXPN = 0;
-  var WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
-  WHITE.needsUpdate = true;
-  var CUNI = { EXP: { value: 1 }, T: { value: Array(CMAX).fill(WHITE) }, PL: { value: [] }, PR: { value: [] }, PU: { value: [] }, PF: { value: [] }, PG: { value: [] }, PA: { value: [] }, PH: { value: [] } };
-  for (let k = 0; k < CMAX; k++) {
-    ["PL", "PR", "PU", "PF"].forEach((n) => CUNI[n].value.push(V(0, 0, 1)));
-    CUNI.PH.value.push(new THREE.Matrix3());
-    CUNI.PG.value.push(new THREE.Vector4(0, 0, 1, 1));
-    CUNI.PA.value.push(new THREE.Vector4(1, 1, 1, 0));
-  }
-  var LUNI = { AL: { value: 1 }, PAT: { value: 0 }, GS: { value: 1 }, SH: { value: 0 } };
-  function cMat(side, { venue = false, content = true } = {}) {
-    let f = "";
-    if (content) for (let k = 0; k < CMAX; k++) {
-      const w = (k < 4 ? "vW0." : "vW1.") + "xyzw"[k % 4];
-      f += `  if(${w}>0.){vec3 d=vPos-PL[${k}];float z=dot(d,PF[${k}]);if(z>0.){vec3 hk=PH[${k}]*vec3(vec2(dot(d,PR[${k}]),dot(d,PU[${k}]))/z-PG[${k}].xy,1.);vec2 uv=hk.xy/max(hk.z,1e-6)/PG[${k}].zw*PA[${k}].xy*PA[${k}].z+.5;if(hk.z<=0.)uv=vec2(-1.);
-    if(uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.)c+=texture2D(T[${k}],uv).rgb*${w}*EXP;}}
-`;
-    }
-    const vf = venue ? `vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos)));vec3 an=abs(n);float vf=mix(1.,.58+.42*abs(dot(n,vec3(.36,.82,.44))),SH);
-  if(PAT>.5){vec3 p=vPos/GS;
-    if(PAT<1.5){vec3 d=abs(fract(p+.5)-.5)/max(fwidth(p),vec3(1e-4));float l=9.;if(an.x<.9)l=min(l,d.x);if(an.y<.9)l=min(l,d.y);if(an.z<.9)l=min(l,d.z);vf*=mix(.6,1.,clamp(l-.6,0.,1.));}
-    else{vec3 q=floor(p-n*.01);vf*=mod(q.x+q.y+q.z,2.)<.5?.82:1.;}}
-  c*=vf;
-` : "";
-    const m = new THREE.ShaderMaterial({
-      uniforms: venue ? { ...CUNI, ...LUNI } : CUNI,
-      vertexColors: true,
-      side,
-      clipping: venue,
-      extensions: { derivatives: venue },
-      vertexShader: `attribute vec4 cw0;attribute vec4 cw1;varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
-#include <clipping_planes_pars_vertex>
-void main(){vW0=cw0;vW1=cw1;vCol=color;vec4 wp=modelMatrix*vec4(position,1.);vPos=wp.xyz;vec4 mvPosition=viewMatrix*wp;gl_Position=projectionMatrix*mvPosition;
-#include <clipping_planes_vertex>
-}`,
-      fragmentShader: `uniform float EXP;uniform sampler2D T[${CMAX}];uniform vec3 PL[${CMAX}];uniform vec3 PR[${CMAX}];uniform vec3 PU[${CMAX}];uniform vec3 PF[${CMAX}];uniform vec4 PG[${CMAX}];uniform vec4 PA[${CMAX}];uniform mat3 PH[${CMAX}];
-uniform float AL;uniform float PAT;uniform float GS;uniform float SH;
-varying vec4 vW0;varying vec4 vW1;varying vec3 vPos;varying vec3 vCol;
-#include <clipping_planes_pars_fragment>
-void main(){
-#include <clipping_planes_fragment>
-vec3 c=vCol;
-${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
-    });
-    m.userData.shared = true;
+  function screenMatrix(s) {
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(s.tilt * D2R, s.yaw * D2R, 0, "YXZ"));
+    m.setPosition(s.x, groundY(s.x, s.z) + s.elev, s.z);
     return m;
   }
-  var CMAT = { front: cMat(THREE.FrontSide), double: cMat(THREE.DoubleSide) };
-  var VMAT = {
-    front: cMat(THREE.FrontSide, { venue: true, content: false }),
-    double: cMat(THREE.DoubleSide, { venue: true, content: false }),
-    cfront: cMat(THREE.FrontSide, { venue: true }),
-    cdouble: cMat(THREE.DoubleSide, { venue: true })
-  };
-  var LOOK_COLS = [["theme", "Theme grey"], ["#CBB89D", "Warm sand"], ["#9FB4CC", "Cool blue"], ["#A9BBA2", "Sage"], ["#E9E6DF", "Off-white"], ["#5B6068", "Charcoal"]];
-  var LOOK_PRESETS = [
-    ["Plain", { col: "theme", shade: false, style: "solid", pat: "none", edges: true }],
-    ["Clay", { col: "#CBB89D", shade: true, style: "solid", pat: "none", edges: true }],
-    ["Blueprint", { col: "#9FB4CC", shade: true, style: "solid", pat: "grid", edges: true }],
-    ["See-through", { col: "theme", shade: true, style: "ghost", pat: "none", edges: true }],
-    ["Lines only", { col: "theme", shade: false, style: "lines", pat: "none", edges: true }]
-  ];
-  function isVenueSurf(sf) {
-    return sf.kind === "room" || sf.kind === "stage" || !!sf.isModel;
+  function bendOf(s) {
+    return s.type !== "curved" ? null : s.bend || "h";
   }
-  function applyLook() {
-    const L = S.look, see = L.style !== "solid";
-    LUNI.AL.value = L.style === "lines" ? 0.05 : L.style === "ghost" ? clamp(+L.op || 0.45, 0.05, 0.95) : 1;
-    LUNI.SH.value = L.shade ? 1 : 0;
-    LUNI.PAT.value = L.pat === "grid" ? 1 : L.pat === "check" ? 2 : 0;
-    LUNI.GS.value = Math.max(0.05, +L.gs || 1);
-    const cp = modelCutPlanes();
-    Object.values(VMAT).forEach((m) => {
-      m.transparent = see;
-      m.depthWrite = !see;
-      m.clippingPlanes = cp;
-    });
-    G.aux.children.forEach((o) => {
-      if (!o.userData.vedge) return;
-      o.material.visible = !!L.edges || L.style === "lines";
-      o.material.opacity = L.style === "solid" ? 0.55 : 1;
-      o.material.transparent = true;
-      if (L.style === "lines") o.material.color.copy(TC["--ink"]);
-      else o.material.color.copy(TC["--edge"]);
-    });
+  function arcOf(s) {
+    return bendOf(s) && bendOf(s) !== "v" ? Math.min(s.w / Math.max(s.R, 0.1), 2 * PI) : 0;
   }
-  function contentUniforms() {
-    CSLOT.forEach((k, j) => {
-      const q = PJ[k], im = q.p.img, ci = im && IMGS[im.key];
-      CUNI.PL.value[j].copy(q.L);
-      CUNI.PR.value[j].copy(q.r);
-      CUNI.PU.value[j].copy(q.u);
-      CUNI.PF.value[j].copy(q.f);
-      CUNI.PG.value[j].set(q.cx, q.cy, q.Wc, q.Hc);
-      if (q.H) CUNI.PH.value[j].set(...q.H);
-      else CUNI.PH.value[j].identity();
-      const ia = ci ? ci.w / ci.h : q.Wc / q.Hc, ca = q.Wc / q.Hc;
-      CUNI.T.value[j] = ci ? ci.tex : WHITE;
-      CUNI.PA.value[j].set(ia > ca ? 1 : ca / ia, ia > ca ? ia / ca : 1, Math.cos(q.p.roll * D2R) < 0 ? -1 : 1, 0);
-    });
+  function arcVOf(s) {
+    const b = bendOf(s);
+    return b === "v" || b === "both" ? Math.min(s.h / Math.max(s.R, 0.1), PI) : 0;
   }
-  function contentAttrs(sf) {
-    const g = sf.mesh.geometry;
-    for (const [n, a] of [["cw0", sf.W0], ["cw1", sf.W1]]) {
-      const at = g.attributes[n];
-      if (at && at.array === a) at.needsUpdate = true;
-      else g.setAttribute(n, new THREE.BufferAttribute(a, 4));
-    }
+  function screenLocal(s, u, v) {
+    if (s.type !== "curved") return { p: [(u - 0.5) * s.w, v * s.h, 0], n: [0, 0, 1] };
+    const R = Math.max(s.R, 0.1), A = arcOf(s), B = arcVOf(s), cv = s.convex ? -1 : 1, th = (u - 0.5) * A, ph = (v - 0.5) * B;
+    const st = Math.sin(th), ct = Math.cos(th), sp = Math.sin(ph), cp = Math.cos(ph);
+    return { p: [A ? R * st * cp : (u - 0.5) * s.w, B ? R * (sp + Math.sin(B / 2)) : v * s.h, cv * (R - R * ct * cp)], n: [-cv * st * cp, -cv * sp, ct * cp] };
   }
-  var IMG_ACCEPT = "image/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp";
-  async function readImg(file) {
-    if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(file.name)) throw new Error("not an image");
-    const bmp = await createImageBitmap(file);
-    const cv = fitCanvas(bmp, 2048, "#000");
-    const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.9));
-    return { cv, blob };
+  function screenWorld(s, u, v, M) {
+    M = M || screenMatrix(s);
+    const l = screenLocal(s, u, v);
+    const p = V(...l.p).applyMatrix4(M);
+    const n = V(...l.n).transformDirection(M);
+    return { p, n };
   }
-  function fitCanvas(src, max, bg) {
-    const sc = Math.min(1, max / Math.max(src.width, src.height));
-    const cv = document.createElement("canvas");
-    cv.width = Math.max(1, Math.round(src.width * sc));
-    cv.height = Math.max(1, Math.round(src.height * sc));
-    const x = cv.getContext("2d");
-    if (bg) {
-      x.fillStyle = bg;
-      x.fillRect(0, 0, cv.width, cv.height);
-    }
-    x.drawImage(src, 0, 0, cv.width, cv.height);
-    return cv;
+  function chordOf(s) {
+    const A = arcOf(s), R = s.R;
+    if (!A) return s.w;
+    return A >= PI ? 2 * R : 2 * R * Math.sin(A / 2);
   }
-  function imgEntry(cv) {
-    const t = new THREE.CanvasTexture(cv);
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    return { tex: t, w: cv.width, h: cv.height, thumb: fitCanvas(cv, 240).toDataURL("image/jpeg", 0.8) };
+  function chordHOf(s) {
+    const B = arcVOf(s);
+    return B ? 2 * s.R * Math.sin(B / 2) : s.h;
   }
-  async function setContent(p, file) {
-    try {
-      const { cv, blob } = await readImg(file);
-      const key = uid("img");
-      IMGS[key] = imgEntry(cv);
-      idbPut({ name: file.name, blob }, "img:" + key).catch(() => {
-      });
-      const old = p.img;
-      p.img = { key, name: file.name, w: cv.width, h: cv.height };
-      dropImg(old);
-      changed();
-      if (S.view !== "content") setView("content");
-      render();
-    } catch (e) {
-      toast("Could not read that file. Choose a JPG, PNG or WebP image.");
-    }
+  function segsOf(a) {
+    return a ? Math.max(8, Math.ceil(a / (4 * D2R))) : 1;
   }
-  function dropImg(im) {
-    const uses = (ps) => (ps || []).some((p) => p.img && p.img.key === im.key);
-    if (!im || uses(S.projectors) || (S.options || []).some((o) => uses(o.plan.projectors))) return;
-    const c = IMGS[im.key];
-    if (c) c.tex.dispose();
-    delete IMGS[im.key];
-    idbDel("img:" + im.key).catch(() => {
-    });
+  function riserMatrix(r) {
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, r.yaw * D2R, 0));
+    m.setPosition(r.x, groundY(r.x, r.z), r.z);
+    return m;
   }
-  async function loadContent() {
-    for (const p of S.projectors) {
-      const im = p.img;
-      if (!im || im.key in IMGS) continue;
-      IMGS[im.key] = null;
-      try {
-        const v = await idbGet("img:" + im.key);
-        if (!v) {
-          IMGS[im.key] = false;
-        } else {
-          IMGS[im.key] = imgEntry(fitCanvas(await createImageBitmap(v.blob), 2048));
-        }
-      } catch (e) {
-        IMGS[im.key] = false;
-      }
-      dirty.compute = true;
-      if (tab === "proj") render();
-    }
-  }
-  var PCOL = [];
-  var LCOL = new THREE.Color();
-  var OVC = [null, [0.36, 0.52, 0.72], [0.95, 0.62, 0.2], [0.88, 0.28, 0.25], [0.75, 0.3, 0.8]];
-  function paint() {
-    PCOL = S.projectors.map((p) => new THREE.Color(p.color));
-    for (const sf of surfaces) {
-      const base = sf.kind === "screen" ? TC["--screen-base"] : sf.kind === "riser" || sf.kind === "stage" ? TC["--riser-base"] : S.look.col !== "theme" ? LCOL.set(S.look.col) : TC["--wall-base"];
-      const br = base.r, bg = base.g, bb = base.b;
-      const col = sf.col;
-      const g = sf.gain / PI;
-      for (let i = 0; i < sf.N; i++) {
-        let r = br, gg = bg, b = bb;
-        const c = sf.cnt[i];
-        if (S.view === "lum") {
-          if (c > 0) {
-            const val = S.lumUnit === "lux" ? sf.E[i] : sf.E[i] * g;
-            const t = tFor(val);
-            const cc = ramp(t);
-            r = cc[0];
-            gg = cc[1];
-            b = cc[2];
-          }
-        } else if (S.view === "real") {
-          const Lv = sf.E[i] * g + S.ambient * g;
-          const k = 1 - Math.exp(-Lv / 120);
-          r = br * 0.35 + (1 - br * 0.35) * k;
-          gg = bg * 0.35 + (1 - bg * 0.35) * k;
-          b = bb * 0.35 + (0.97 - bb * 0.35) * k;
-        } else if (S.view === "overlap") {
-          if (c > 0) {
-            const o = OVC[Math.min(c, 4)];
-            r = o[0];
-            gg = o[1];
-            b = o[2];
-          }
-        } else if (S.view === "edges") {
-          if (c > 0 && sf.src[i] >= 0) {
-            const pc = PCOL[sf.src[i]];
-            const k = c > 1 ? 0.5 : 0.26;
-            r = br + (pc.r - br) * k;
-            gg = bg + (pc.g - bg) * k;
-            b = bb + (pc.b - bb) * k;
-          }
-        } else if (S.view === "content") {
-          r = br * 0.3;
-          gg = bg * 0.3;
-          b = bb * 0.3;
-        } else if (S.view === "source") {
-          if (c > 0 && sf.src[i] >= 0) {
-            const pc = new THREE.Color(S.projectors[sf.src[i]].color);
-            const k = c > 1 ? 1 : 0.8;
-            r = pc.r * k;
-            gg = pc.g * k;
-            b = pc.b * k;
-          }
-        }
-        if (sf.sh[i] && S.view !== "real" && S.view !== "content") {
-          r = r * 0.55 + 0;
-          gg = gg * 0.55;
-          b = b * 0.55;
-          if (c === 0) {
-            r = br * 0.5;
-            gg = bg * 0.5;
-            b = bb * 0.5;
-          }
-        }
-        col[i * 3] = r;
-        col[i * 3 + 1] = gg;
-        col[i * 3 + 2] = b;
-      }
-      sf.mesh.geometry.attributes.color.needsUpdate = true;
-      const mesh = sf.mesh;
-      if (!mesh.userData.mat0) mesh.userData.mat0 = mesh.material;
-      const two = mesh.userData.mat0.side === THREE.DoubleSide, cv = S.view === "content" && sf.W0;
-      mesh.material = isVenueSurf(sf) ? VMAT[(cv ? "c" : "") + (two ? "double" : "front")] : cv ? two ? CMAT.double : CMAT.front : mesh.userData.mat0;
-    }
-    applyLook();
-    drawLegend();
-  }
-  function buildBeams() {
-    disposeGroup(G.beams);
-    if (!S.beams) return;
-    const meshes = rayBegin();
-    for (const q of PJ) {
-      if (!q.on) continue;
-      const col = new THREE.Color(q.p.color);
-      const cs = [0, 1, 2, 3].map((i) => {
-        const [X, Y] = picEdge(q, i, i, 0);
-        const d = q.f.clone().add(q.r.clone().multiplyScalar(q.cx + X)).add(q.u.clone().multiplyScalar(q.cy + Y)).normalize();
-        const h = castRay(q.L, d, meshes);
-        return h ? h.point : q.L.clone().add(d.multiplyScalar(30));
-      });
-      const pts = [];
-      cs.forEach((c, i) => {
-        pts.push(q.L, c, c, cs[(i + 1) % 4]);
-      });
-      const lg = new THREE.BufferGeometry().setFromPoints(pts);
-      G.beams.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
-      const tri = [];
-      cs.forEach((c, i) => {
-        tri.push(q.L, c, cs[(i + 1) % 4]);
-      });
-      const tg = new THREE.BufferGeometry().setFromPoints(tri);
-      G.beams.add(new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })));
-    }
-    rayEnd(meshes);
-  }
-  var _rc = new THREE.Raycaster();
-  function rayBegin() {
-    const ms = surfaces.filter((s) => !s.isModel).map((s) => s.mesh);
-    ms.forEach((m) => m.material.side = THREE.DoubleSide);
-    return ms;
-  }
-  function rayEnd(ms) {
-    ms.forEach((m) => {
-      m.material.side = m.userData.surfKey.startsWith("scr:") ? THREE.DoubleSide : THREE.FrontSide;
-    });
-  }
-  function castRay(o, d, ms) {
-    _rc.set(o, d);
-    _rc.far = Infinity;
-    const h = ms.length ? _rc.intersectObjects(ms, false)[0] : null;
-    let best = h ? { point: h.point, distance: h.distance, n: h.face.normal.clone().transformDirection(h.object.matrixWorld), key: h.object.userData.surfKey } : null;
-    if (BVH && S.mode === "model") {
-      const b = bvhRay(o, d, best ? best.distance : 1e9);
-      if (b) best = b;
+  function riserTopAt(x, z) {
+    let best = -Infinity;
+    for (const r of S.risers || []) {
+      const dx = x - r.x, dz = z - r.z, c = Math.cos(r.yaw * D2R), s = Math.sin(r.yaw * D2R);
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) <= r.w / 2 && Math.abs(lz) <= r.d / 2) best = Math.max(best, groundY(r.x, r.z) + r.h);
     }
     return best;
   }
-  function buildOutlines() {
-    disposeGroup(G.outl);
-    if (S.view !== "edges") return;
-    const meshes = rayBegin();
-    const N = draft ? 60 : 180;
-    for (const q of PJ) {
-      if (!q.on) continue;
-      const hits = [];
-      for (let e = 0; e < 4; e++) {
-        for (let i = 0; i <= N; i++) {
-          const [X, Y] = picEdge(q, e, (e + 1) % 4, i / N);
-          const d = q.f.clone().addScaledVector(q.r, q.cx + X).addScaledVector(q.u, q.cy + Y).normalize();
-          const h = castRay(q.L, d, meshes);
-          if (!h) {
-            hits.push(null);
-            continue;
-          }
-          const n = h.n.clone();
-          if (n.dot(d) > 0) n.negate();
-          hits.push({ p: h.point, n, o: h.key, dist: h.distance });
-        }
-        hits.push(null);
-      }
-      const pos = [];
-      const w0 = Math.max(0.025, 35e-4 * ((stats.proj[q.p.id] || {}).dist || 8));
-      for (let i = 0; i < hits.length - 1; i++) {
-        const a = hits[i], b = hits[i + 1];
-        if (!a || !b || a.o !== b.o) continue;
-        const seg = b.p.clone().sub(a.p);
-        const len = seg.length();
-        if (len > Math.max(0.6, a.dist * 0.08)) continue;
-        const nn = a.n.clone().add(b.n).normalize();
-        const side = seg.clone().cross(nn).normalize().multiplyScalar(w0 / 2);
-        const lift = nn.clone().multiplyScalar(0.015);
-        const a1 = a.p.clone().add(lift).add(side), a2 = a.p.clone().add(lift).sub(side), b1 = b.p.clone().add(lift).add(side), b2 = b.p.clone().add(lift).sub(side);
-        pos.push(a1.x, a1.y, a1.z, a2.x, a2.y, a2.z, b1.x, b1.y, b1.z, b1.x, b1.y, b1.z, a2.x, a2.y, a2.z, b2.x, b2.y, b2.z);
-      }
-      if (pos.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        G.outl.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(q.p.color), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
-      }
-    }
-    rayEnd(meshes);
+  function personBase(h) {
+    return Math.max(baseAt(h.x, h.z, h.lvl), onBalcony(h.x, h.z, h.lvl) ? -Infinity : riserTopAt(h.x, h.z));
   }
+  function riserFaces(r) {
+    const w = r.w, d = r.d, h = r.h;
+    return [
+      ["top", "top", w, d, (u, v) => [-w / 2 + u * w, h, -d / 2 + v * d], [0, 1, 0]],
+      ["front", "front", w, h, (u, v) => [-w / 2 + u * w, v * h, d / 2], [0, 0, 1]],
+      ["back", "back", w, h, (u, v) => [w / 2 - u * w, v * h, -d / 2], [0, 0, -1]],
+      ["left", "left side", d, h, (u, v) => [-w / 2, v * h, -d / 2 + u * d], [-1, 0, 0]],
+      ["right", "right side", d, h, (u, v) => [w / 2, v * h, d / 2 - u * d], [1, 0, 0]]
+    ];
+  }
+  function aspectVal(a) {
+    if (!a || a === "custom") return null;
+    const [x, y] = a.split(":").map(Number);
+    return x / (y || 1);
+  }
+
+  // src/export/zip.js
+  var CRC;
+  function initZip() {
+    CRC = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+  }
+  function crc32(b) {
+    let c = 4294967295;
+    for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ c >>> 8;
+    return (c ^ 4294967295) >>> 0;
+  }
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], cd = [];
+    let off = 0;
+    const d = /* @__PURE__ */ new Date();
+    const dt = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate(), tm = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1;
+    files.forEach(({ name, data }) => {
+      const nm = enc.encode(name), crc = crc32(data), h = new DataView(new ArrayBuffer(30));
+      [[0, 67324752, 4], [4, 20, 2], [6, 2048, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, val, n]) => n === 4 ? h.setUint32(o, val, true) : h.setUint16(o, val, true));
+      parts.push(new Uint8Array(h.buffer), nm, data);
+      const c = new DataView(new ArrayBuffer(46));
+      [[0, 33639248, 4], [4, 20, 2], [6, 20, 2], [8, 2048, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, val, n]) => n === 4 ? c.setUint32(o, val, true) : c.setUint16(o, val, true));
+      cd.push(new Uint8Array(c.buffer), nm);
+      off += 30 + nm.length + data.length;
+    });
+    const cdLen = cd.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+    [[0, 101010256, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cdLen, 4], [16, off, 4], [20, 0, 2]].forEach(([o, val, n]) => n === 4 ? e.setUint32(o, val, true) : e.setUint16(o, val, true));
+    return new Blob([...parts, ...cd, new Uint8Array(e.buffer)], { type: "application/zip" });
+  }
+  function downloadBlob(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 1500);
+  }
+
+  // src/export/collada.js
+  function initCollada() {
+    $("#skpBtn").addEventListener("click", () => openModal("Export to SketchUp", (b) => {
+      const isM = S.mode === "model";
+      const o = { venue: !isM || !!S.model.ground, model: false, screens: true, risers: true, proj: true, beams: true, ppl: true, bake: false };
+      b.append(el("p", "note", "Downloads a COLLADA (.dae) file of the layout. In SketchUp Pro / Studio on desktop: File → Import…, set the file type to COLLADA (*.dae), then pick the file. Each item comes in as a named group, sorted into Venue, Screens, Risers, Projectors, Beams and People."));
+      if (isM) b.append(el("p", "note", "Your plan uses an imported model, so the export uses that model’s own coordinates. Import it into the original SketchUp file with <b>Options → Preserve drawing origin</b> ticked and everything lands in place on top of your existing geometry."));
+      const g = el("div", "grid2");
+      const ck = (k, t, dis) => {
+        const l = el("label", "check");
+        const i = el("input");
+        i.type = "checkbox";
+        i.id = "f-skp-" + k;
+        i.checked = o[k];
+        i.disabled = !!dis;
+        i.addEventListener("change", () => {
+          o[k] = i.checked;
+        });
+        l.append(i, document.createTextNode(t));
+        return l;
+      };
+      g.append(ck("venue", isM ? "Ground plane" : S.mode === "theatre" ? "Theatre shell" : S.mode === "outdoor" ? "Ground / site" : "Room (walls, floor, ceiling)", isM && !S.model.ground), ck("screens", "Screens"), ck("risers", "Risers"), ck("proj", "Projectors"), ck("beams", "Projector beams (translucent)"), ck("ppl", "People & instruments"));
+      if (isM) g.append(ck("model", "Imported model geometry (leave off when importing back into the original file)"));
+      b.append(g);
+      const bk = el("div", "sec");
+      bk.append(ck("bake", "Paint surfaces with the current “Show” view (heatmap, overlap, edges…) as textures"), el("p", "note", "With textures on, you get a .zip: unzip it and import the .dae, keeping the textures folder beside it. Imported-model surfaces stay plain; SketchUp can’t show per-vertex colour."));
+      b.append(bk);
+      const r = el("div", "row");
+      r.append(btn("Download", async () => {
+        try {
+          await exportSketchUp(o);
+          $("#modal").hidden = true;
+        } catch (e) {
+          toast("Export failed: " + (e.message || e));
+        }
+      }, "btn sm pri"));
+      b.append(r);
+    }));
+  }
+  function exportMatrix() {
+    const E = new THREE.Matrix4();
+    if (S.mode === "model" && MODELGEO) {
+      const m = MODELGEO.mn;
+      E.makeScale(1 / (+S.model.scale || 1), 1 / (+S.model.scale || 1), 1 / (+S.model.scale || 1)).multiply(new THREE.Matrix4().makeRotationY(-(+S.model.rot || 0) * D2R)).multiply(new THREE.Matrix4().makeTranslation(m[0], m[1], m[2]));
+    }
+    return new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1).multiply(E);
+  }
+  function gridQuads(sf) {
+    const { nu, nv, P, N3 } = sf;
+    const ref = sf.kind === "screen" ? sf.ref : null;
+    const fac = (a, n) => ref && a ? clamp(Math.ceil(a / (3 * D2R)), 8, n - 1) : 1;
+    const K = fac(ref && arcOf(ref), nu), J = fac(ref && arcVOf(ref), nv);
+    const cols = [];
+    for (let k = 0; k <= K; k++) cols.push(Math.round(k / K * (nu - 1)));
+    const rows = [];
+    for (let j = 0; j <= J; j++) rows.push(Math.round(j / J * (nv - 1)));
+    const pt = (i, j) => {
+      const k = j * nu + i;
+      return [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
+    };
+    const a0 = V(...pt(0, 0)), a1 = V(...pt(1, 0)), a2 = V(...pt(0, 1));
+    const flip = a1.clone().sub(a0).cross(a2.clone().sub(a0)).dot(V(N3[0], N3[1], N3[2])) < 0;
+    const pos = [], uv = [];
+    const push = (i, j) => {
+      pos.push(...pt(i, j));
+      uv.push(i / (nu - 1), j / (nv - 1));
+    };
+    for (let c = 0; c < cols.length - 1; c++) for (let r = 0; r < rows.length - 1; r++) {
+      const i0 = cols[c], i1 = cols[c + 1], j0 = rows[r], j1 = rows[r + 1];
+      const q = flip ? [[i0, j0], [i1, j1], [i1, j0], [i0, j0], [i0, j1], [i1, j1]] : [[i0, j0], [i1, j0], [i1, j1], [i0, j0], [i1, j1], [i0, j1]];
+      q.forEach(([i, j]) => push(i, j));
+    }
+    return { pos, uv };
+  }
+  function surfaceTexture(sf) {
+    const { nu, nv, col } = sf;
+    const c = document.createElement("canvas");
+    c.width = nu;
+    c.height = nv;
+    const x = c.getContext("2d");
+    const im = x.createImageData(nu, nv);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const k = j * nu + i, o = ((nv - 1 - j) * nu + i) * 4;
+      im.data[o] = clamp(col[k * 3] * 255, 0, 255);
+      im.data[o + 1] = clamp(col[k * 3 + 1] * 255, 0, 255);
+      im.data[o + 2] = clamp(col[k * 3 + 2] * 255, 0, 255);
+      im.data[o + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    const f = Math.max(1, Math.min(8, Math.floor(1024 / Math.max(nu, nv))));
+    if (f === 1) return c;
+    const b = document.createElement("canvas");
+    b.width = nu * f;
+    b.height = nv * f;
+    const y = b.getContext("2d");
+    y.imageSmoothingEnabled = true;
+    y.imageSmoothingQuality = "high";
+    y.drawImage(c, 0, 0, b.width, b.height);
+    return b;
+  }
+  function meshTris(o) {
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    const a = g.attributes.position, v = V(), out = [];
+    for (let i = 0; i < a.count; i++) {
+      v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
+      out.push(v.x, v.y, v.z);
+    }
+    if (g !== o.geometry) g.dispose();
+    return out;
+  }
+  function collectExport(opt) {
+    const nodes = [], mats = {}, tex = [];
+    const mat = (key, name, c, alpha = 1, img = null) => {
+      if (!mats[key]) mats[key] = { name, c: c.slice ? c : [c.r, c.g, c.b], alpha, img };
+      return key;
+    };
+    const plain = { screen: [0.93, 0.93, 0.93], room: [0.78, 0.78, 0.78], stage: [0.32, 0.32, 0.34], riser: [0.28, 0.29, 0.32], model: [0.8, 0.8, 0.8] };
+    const surfMat = (sf) => {
+      if (opt.bake) {
+        const id = "t" + tex.length;
+        tex.push({ id, file: `textures/${id}-${sf.label.replace(/[^\w-]+/g, "_").slice(0, 40)}.png`, canvas: surfaceTexture(sf) });
+        return mat(id, "Brightness " + sf.label, [1, 1, 1], 1, tex[tex.length - 1].file);
+      }
+      return mat("k-" + sf.kind, { screen: "Screen", room: "Venue surface", stage: "Stage", riser: "Riser" }[sf.kind] || "Surface", plain[sf.kind] || plain.room);
+    };
+    const want = (sf) => sf.kind === "screen" ? opt.screens : sf.kind === "riser" ? opt.risers : opt.venue;
+    const byOwner = /* @__PURE__ */ new Map();
+    surfaces.filter((sf) => !sf.isModel && sf.nu > 0 && want(sf)).forEach((sf) => {
+      const { pos, uv } = gridQuads(sf);
+      const part = { pos, uv: opt.bake ? uv : null, mat: surfMat(sf) };
+      const cat = sf.kind === "screen" ? "Screens" : sf.kind === "riser" ? "Risers" : "Venue";
+      const own = sf.kind === "riser" && sf.ref ? "rs:" + sf.ref.id : sf.key;
+      let n = byOwner.get(own);
+      if (!n) {
+        n = { cat, name: sf.kind === "riser" && sf.ref ? sf.ref.name : sf.label, parts: [] };
+        byOwner.set(own, n);
+        nodes.push(n);
+      }
+      n.parts.push(part);
+    });
+    if (opt.model && MODELGEO) {
+      const T = MODELGEO.tris;
+      MODELGEO.names.forEach((nm, gi) => {
+        const pos = [];
+        for (let i = 0; i < MODELGEO.count; i++) if (MODELGEO.tg[i] === gi) for (let c = 0; c < 9; c++) pos.push(T[i * 9 + c]);
+        if (pos.length) nodes.push({ cat: "Imported model", name: nm, parts: [{ pos, mat: mat("k-model", "Model surface", plain.model) }] });
+      });
+    }
+    if (opt.proj || opt.ppl) {
+      const keep = S.sel;
+      S.sel = null;
+      buildObjects();
+      S.sel = keep;
+      dirty.objs = true;
+      G.objs.updateMatrixWorld(true);
+      G.objs.children.forEach((g) => {
+        if (!g.isGroup) return;
+        let pk = null;
+        g.traverse((o) => {
+          if (!pk && o.userData.pick) pk = o.userData.pick;
+        });
+        if (!pk) return;
+        if (pk.kind === "proj" && !opt.proj || pk.kind === "ppl" && !opt.ppl) return;
+        let name, cat;
+        if (pk.kind === "proj") {
+          const p = S.projectors.find((x) => x.id === pk.id);
+          if (!p) return;
+          name = `${p.name} (${modelOf2(p).name})`;
+          cat = "Projectors";
+        } else {
+          const i = S.people.findIndex((x) => x.id === pk.id);
+          if (i < 0) return;
+          name = personLabel(S.people[i], i);
+          cat = "People";
+        }
+        const parts = [];
+        g.traverse((o) => {
+          if (!o.isMesh) return;
+          const c = o.material.color, a = o.material.transparent ? o.material.opacity : 1;
+          parts.push({ pos: meshTris(o), mat: mat("c-" + c.getHexString() + "-" + a, (pk.kind === "proj" ? "Projector " : "Figure ") + "#" + c.getHexString(), c, a) });
+        });
+        nodes.push({ cat, name, parts });
+      });
+    }
+    if (opt.beams) {
+      const ms = rayBegin();
+      PJ.forEach((q) => {
+        if (!q.on) return;
+        const cs = [0, 1, 2, 3].map((i) => {
+          const [X, Y] = picEdge(q, i, i, 0);
+          const d = q.f.clone().add(q.r.clone().multiplyScalar(q.cx + X)).add(q.u.clone().multiplyScalar(q.cy + Y)).normalize();
+          const h = castRay(q.L, d, ms);
+          return h ? h.point : q.L.clone().add(d.multiplyScalar(30));
+        });
+        const pos = [];
+        cs.forEach((c, i) => {
+          const n = cs[(i + 1) % 4];
+          pos.push(q.L.x, q.L.y, q.L.z, c.x, c.y, c.z, n.x, n.y, n.z);
+        });
+        const col = new THREE.Color(q.p.color);
+        nodes.push({ cat: "Beams", name: q.p.name + " beam", parts: [{ pos, mat: mat("b-" + col.getHexString(), "Beam " + q.p.name, col, 0.22) }] });
+      });
+      rayEnd(ms);
+    }
+    return { nodes, mats, tex };
+  }
+  var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+  function writeDAE(X) {
+    const F = exportMatrix(), v = V(), f = (n) => +n.toFixed(5);
+    const geo = [], vis = [];
+    let gid = 0;
+    const mk = Object.keys(X.mats);
+    const mid = (k) => "m" + mk.indexOf(k);
+    const cats = [...new Set(X.nodes.map((n) => n.cat))];
+    cats.forEach((cat, ci) => {
+      const kids = [];
+      X.nodes.filter((n) => n.cat === cat).forEach((n, ni) => {
+        const inst = [];
+        n.parts.forEach((pt) => {
+          const id = "g" + gid++;
+          const uvOn = !!pt.uv;
+          const map = /* @__PURE__ */ new Map(), P = [], U = [], idx = [];
+          for (let i = 0; i < pt.pos.length / 3; i++) {
+            v.set(pt.pos[i * 3], pt.pos[i * 3 + 1], pt.pos[i * 3 + 2]).applyMatrix4(F);
+            const p = [f(v.x), f(v.y), f(v.z)];
+            const u = uvOn ? [f(pt.uv[i * 2]), f(pt.uv[i * 2 + 1])] : [];
+            const key = p.concat(u).join(",");
+            let k = map.get(key);
+            if (k === void 0) {
+              k = P.length / 3;
+              map.set(key, k);
+              P.push(...p);
+              U.push(...u);
+            }
+            idx.push(k);
+          }
+          const tri = [];
+          for (let i = 0; i + 2 < idx.length; i += 3) if (idx[i] !== idx[i + 1] && idx[i + 1] !== idx[i + 2] && idx[i] !== idx[i + 2]) tri.push(idx[i], idx[i + 1], idx[i + 2]);
+          if (!tri.length) return;
+          geo.push(`<geometry id="${id}" name="${xesc(n.name)}"><mesh>
+<source id="${id}-p"><float_array id="${id}-pa" count="${P.length}">${P.join(" ")}</float_array><technique_common><accessor source="#${id}-pa" count="${P.length / 3}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+${uvOn ? `<source id="${id}-t"><float_array id="${id}-ta" count="${U.length}">${U.join(" ")}</float_array><technique_common><accessor source="#${id}-ta" count="${U.length / 2}" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>
+` : ""}<vertices id="${id}-v"><input semantic="POSITION" source="#${id}-p"/></vertices>
+<triangles material="mat" count="${tri.length / 3}"><input semantic="VERTEX" source="#${id}-v" offset="0"/>${uvOn ? `<input semantic="TEXCOORD" source="#${id}-t" offset="0" set="0"/>` : ""}<p>${tri.join(" ")}</p></triangles></mesh></geometry>`);
+          inst.push(`<instance_geometry url="#${id}"><bind_material><technique_common><instance_material symbol="mat" target="#${mid(pt.mat)}">${uvOn ? '<bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>' : ""}</instance_material></technique_common></bind_material></instance_geometry>`);
+        });
+        if (inst.length) kids.push(`<node id="n${ci}_${ni}" name="${xesc(n.name)}" type="NODE">${inst.join("")}</node>`);
+      });
+      if (kids.length) vis.push(`<node id="c${ci}" name="${xesc(cat)}" type="NODE">
+${kids.join("\n")}
+</node>`);
+    });
+    const imgs = [], fx = [], mt = [];
+    mk.forEach((k, i) => {
+      const m = X.mats[k];
+      const c = m.c.map((x) => f(x)).join(" ");
+      if (m.img) imgs.push(`<image id="i${i}"><init_from>${xesc(m.img)}</init_from></image>`);
+      const diff = m.img ? `<texture texture="s${i}-samp" texcoord="UVSET0"/>` : `<color>${c} 1</color>`;
+      const tr = m.alpha < 1 ? `<transparent opaque="A_ONE"><color>1 1 1 ${f(m.alpha)}</color></transparent><transparency><float>1</float></transparency>` : "";
+      fx.push(`<effect id="fx${i}"><profile_COMMON>${m.img ? `<newparam sid="s${i}-surf"><surface type="2D"><init_from>i${i}</init_from></surface></newparam><newparam sid="s${i}-samp"><sampler2D><source>s${i}-surf</source></sampler2D></newparam>` : ""}<technique sid="common"><lambert><diffuse>${diff}</diffuse>${tr}</lambert></technique></profile_COMMON><extra><technique profile="GOOGLEEARTH"><double_sided>1</double_sided></technique></extra></effect>`);
+      mt.push(`<material id="m${i}" name="${xesc(m.name)}"><instance_effect url="#fx${i}"/></material>`);
+    });
+    return `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><contributor><authoring_tool>BeamerBuddy</authoring_tool></contributor><created>${(/* @__PURE__ */ new Date()).toISOString()}</created><modified>${(/* @__PURE__ */ new Date()).toISOString()}</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+<library_images>${imgs.join("\n")}</library_images>
+<library_effects>${fx.join("\n")}</library_effects>
+<library_materials>${mt.join("\n")}</library_materials>
+<library_geometries>
+${geo.join("\n")}
+</library_geometries>
+<library_visual_scenes><visual_scene id="scene" name="${xesc(S.name)}"><node id="root" name="${xesc(S.name)}" type="NODE">
+${vis.join("\n")}
+</node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>
+`;
+  }
+  async function exportSketchUp(opt) {
+    const X = collectExport(opt);
+    if (!X.nodes.length) {
+      toast("Nothing to export. Tick at least one item.");
+      return;
+    }
+    const base = (S.name || "plan").replace(/[^\w -]+/g, "").trim().replace(/\s+/g, "-") || "plan";
+    const dae = writeDAE(X);
+    if (!X.tex.length) {
+      downloadBlob(new Blob([dae], { type: "model/vnd.collada+xml" }), base + ".dae");
+      toast("Exported " + base + ".dae");
+      return;
+    }
+    const files = [{ name: base + ".dae", data: new TextEncoder().encode(dae) }];
+    for (const t of X.tex) {
+      const b = await new Promise((r) => t.canvas.toBlob(r, "image/png"));
+      files.push({ name: t.file, data: new Uint8Array(await b.arrayBuffer()) });
+    }
+    downloadBlob(makeZip(files), base + "-sketchup.zip");
+    toast("Exported " + base + "-sketchup.zip. Unzip it before importing.");
+  }
+
+  // src/state/presets.js
+  function aimAt(p, pt) {
+    const L = lensPos(p);
+    const d = pt.clone().sub(L);
+    p.yaw = +(Math.atan2(-d.x, -d.z) / D2R).toFixed(2);
+    p.pitch = +(Math.atan2(d.y, Math.hypot(d.x, d.z)) / D2R).toFixed(2);
+  }
+  function zoomForWidth(p, width, dist) {
+    const m = modelOf2(p);
+    const [a, b] = lensRange2(p);
+    const tr = dist / width;
+    p.zoom = b > a ? clamp((tr - a) / (b - a), 0, 1) : 0;
+  }
+  function preset(name) {
+    const ns = freshState();
+    setS(ns);
+    if (name === "basic") {
+      S.name = "Basic gallery";
+      S.room = { ...S.room, L: 12, W: 9, H: 4 };
+      S.ambient = 1;
+      S.target = 100;
+      const sc = newScreen({ name: "Wall screen", w: 6, h: 3.375, aspect: "16:9", x: 4.5, z: 0.04, elev: 0.4, gain: 1 });
+      S.screens.push(sc);
+      const p = newProjector({ name: "P1", model: "barco-g62-w14", x: 4.5, z: 10, h: 3.6, color: COLORS[0] });
+      p.lens = "g-152";
+      S.projectors.push(p);
+      fitTemp(p, sc);
+      S.people.push(newPerson({ type: "standing", x: 3.6, z: 6 }), newPerson({ type: "standing", x: 5.6, z: 7.5 }));
+      S.sel = { kind: "proj", id: p.id };
+    } else if (name === "theatre") {
+      S.name = "Proscenium theatre";
+      S.mode = "theatre";
+      S.th = thDefaults();
+      S.ambient = 0.5;
+      S.target = 80;
+      const g = thG();
+      const sc = newScreen({ name: "Cyc", w: 16, h: 8, aspect: "2:1", x: g.cx, z: 0.4, elev: 0.3, gain: 0.8 });
+      S.screens.push(sc);
+      const p = newProjector({ name: "Booth", model: "christie-griffyn-4k50-rgb", x: g.cx, z: +(g.L - 0.7).toFixed(2), h: 2.6, lvl: "balcony", color: COLORS[0] });
+      p.lens = "ch4k-195326";
+      S.projectors.push(p);
+      fitTemp(p, sc);
+      S.people.push(newPerson({ type: "standing", x: g.cx - 2, z: 8.5, yaw: 0 }), newPerson({ type: "arms", x: g.cx + 1.5, z: 9.6, yaw: 0 }), newPerson({ type: "standing", x: g.cx, z: 12, yaw: 0 }));
+      fillSeats("house");
+      fillSeats("bal");
+      S.sel = { kind: "proj", id: p.id };
+    } else if (name === "concert") {
+      S.name = "Band in front of a projection wall";
+      S.room = { ...S.room, L: 20, W: 14, H: 7 };
+      S.ambient = 5;
+      S.target = 120;
+      const sc = newScreen({ name: "Upstage wall", w: 12, h: 6.75, aspect: "16:9", x: 7, z: 0.04, elev: 0.2, gain: 1 });
+      S.screens.push(sc);
+      const p1 = newProjector({ name: "FOH projector", model: "barco-udx-4k40-flex", x: 7, z: 18.5, h: 3.2, color: COLORS[0] });
+      p1.lens = "tld-150";
+      S.projectors.push(p1);
+      fitTemp(p1, sc);
+      placeBand();
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "standing", x: 3.6 + i * 1, z: 9 + r * 1.1, hh: 1.6 + (i * 7 + r * 3) % 5 * 0.07 }));
+      S.sel = { kind: "scr", id: sc.id };
+    } else if (name === "gallery") {
+      S.name = "Gallery: blended wall + floor";
+      S.room = { ...S.room, L: 16, W: 11, H: 5 };
+      S.ambient = 1;
+      S.target = 100;
+      const sc = newScreen({ name: "Feature wall", w: 9.6, h: 4.2, aspect: "custom", x: 5.5, z: 0.04, elev: 0.4, gain: 0.85 });
+      S.screens.push(sc);
+      const p1 = newProjector({ name: "P1 left", model: "barco-udx-4k32", x: 3.9, z: 13, h: 4.4, color: COLORS[0] });
+      p1.lens = "tld-150";
+      const p2 = newProjector({ name: "P2 right", model: "barco-udx-4k32", x: 7.1, z: 13, h: 4.4, color: COLORS[1] });
+      p2.lens = "tld-150";
+      S.projectors.push(p1, p2);
+      [p1, p2].forEach((p, i) => {
+        const tx = i ? 7.1 : 3.9;
+        const t = V(tx, sc.elev + sc.h / 2, 0.04);
+        aimAt(p, t);
+        zoomForWidth(p, 6.9, lensPos(p).distanceTo(t));
+      });
+      const p3 = newProjector({ name: "P3 floor", model: "christie-dwu1100-gs", x: 5.5, z: 8.5, h: 4.85, pitch: -90, yaw: 0, color: COLORS[2] });
+      p3.lens = "gs-095";
+      p3.zoom = 0.35;
+      S.projectors.push(p3);
+      S.people.push(newPerson({ type: "standing", x: 4.2, z: 6.2 }), newPerson({ type: "standing", x: 6.8, z: 10.4, hh: 1.9 }), newPerson({ type: "child", x: 5.8, z: 8.2 }), newPerson({ type: "floor", x: 5.2, z: 9.1 }), newPerson({ type: "chair", x: 2.2, z: 7.5 }), newPerson({ type: "wheel", x: 8.6, z: 6.5 }));
+      S.sel = { kind: "proj", id: p1.id };
+    } else if (name === "field") {
+      S.name = "Outdoor sloped field";
+      S.mode = "outdoor";
+      S.site = { L: 70, W: 60, rise: 1, run: 12, dir: 0, gain: 0.18 };
+      S.ambient = 1;
+      S.target = 75;
+      S.room.H = 10;
+      const sc = newScreen({ name: "Field screen", w: 24, h: 13.5, aspect: "16:9", x: 30, z: 6, elev: 1.5, gain: 1 });
+      S.screens.push(sc);
+      const p1 = newProjector({ name: "P1 stack A", model: "christie-griffyn-4k50-rgb", x: 29, z: 48, h: 2.2, color: COLORS[0] });
+      p1.lens = "ch4k-145217";
+      const p2 = newProjector({ name: "P2 stack B", model: "christie-griffyn-4k50-rgb", x: 31, z: 48, h: 2.2, color: COLORS[1] });
+      p2.lens = "ch4k-145217";
+      S.projectors.push(p1, p2);
+      [p1, p2].forEach((p) => {
+        const t = screenWorld(sc, 0.5, 0.5).p;
+        aimAt(p, t);
+        const q = prep().find((x) => x.p === p);
+        const dist = lensPos(p).distanceTo(t);
+        const [a, b] = lensRange2(p);
+        const tr = dist / Math.max(sc.w / (q.Wc / q.W1), sc.h / (q.Hc / q.W1));
+        p.zoom = clamp((tr - a) / (b - a), 0, 1);
+      });
+      for (let i = 0; i < 10; i++) S.people.push(newPerson({ type: "floor", x: 22 + i * 1.8, z: 22 }));
+      for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "chair", x: 23 + i * 2, z: 30 }));
+      S.people.push(newPerson({ type: "standing", x: 30.2, z: 38, hh: 1.85 }), newPerson({ type: "arms", x: 29.6, z: 45 }), newPerson({ type: "standing", x: 12, z: 40 }));
+      S.sel = { kind: "scr", id: sc.id };
+    } else if (name === "round") {
+      S.name = "360° immersive room";
+      S.room = { ...S.room, L: 16, W: 16, H: 5 };
+      S.ambient = 0.1;
+      S.target = 80;
+      const R = 6.5;
+      const sc = newScreen({ name: "Panorama", type: "curved", w: +(2 * PI * R).toFixed(3), h: 4.2, aspect: "custom", R, x: 8, z: 8 - R, elev: 0.3, gain: 1 });
+      S.screens.push(sc);
+      for (let i = 0; i < 6; i++) {
+        const a = i * 60;
+        const p = newProjector({ name: "P" + (i + 1), model: "barco-g62-w14", x: 8, z: 8, h: 4.6, color: COLORS[i % COLORS.length] });
+        p.lens = "g-065";
+        p.x = +(8 + Math.sin(a * D2R) * 0.5).toFixed(3);
+        p.z = +(8 + Math.cos(a * D2R) * 0.5).toFixed(3);
+        p.yaw = a;
+        p.pitch = -18;
+        p.zoom = 0;
+        S.projectors.push(p);
+      }
+      S.people.push(newPerson({ type: "standing", x: 7, z: 9 }), newPerson({ type: "standing", x: 9.5, z: 6.5 }), newPerson({ type: "floor", x: 8.6, z: 9.6 }), newPerson({ type: "child", x: 6.2, z: 7 }));
+      S.sel = { kind: "scr", id: sc.id };
+    } else if (name === "curve") {
+      S.name = "Curved screen, 2.39:1";
+      S.room = { ...S.room, L: 22, W: 16, H: 7 };
+      S.ambient = 0.1;
+      S.target = 48;
+      const sc = newScreen({ name: "Scope curve", type: "curved", w: 13.4, h: 5.6, aspect: "2.39:1", R: 16, x: 8, z: 0.3, elev: 0.8, gain: 1.3 });
+      S.screens.push(sc);
+      const p = newProjector({ name: "Booth", model: "christie-griffyn-4k35-rgb", x: 8, z: 21.5, h: 4.2, content: "2.39", color: COLORS[0] });
+      p.lens = "ch4k-113166";
+      S.projectors.push(p);
+      for (let r = 0; r < 4; r++) for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "chair", x: 4.5 + i, z: 10 + r * 1.6 }));
+      S.sel = { kind: "proj", id: p.id };
+      fitTemp(p, sc);
+    }
+    S.projectors.forEach((p) => {
+      if (p.target === "auto" && S.screens[0]) p.target = "auto";
+    });
+  }
+  function fitTemp(p, s) {
+    const c = screenWorld(s, 0.5, 0.5).p;
+    aimAt(p, c);
+    const q = prep().find((x) => x.p === p);
+    const dist = lensPos(p).distanceTo(c);
+    const tr = dist / Math.max(chordOf(s) / (q.Wc / q.W1), chordHOf(s) / (q.Hc / q.W1));
+    const [a, b] = lensRange2(p);
+    p.zoom = clamp((tr - a) / (b - a), 0, 1);
+  }
+
+  // src/main.js
+  var $ = (s, r = document) => r.querySelector(s);
+  var el = (t, c, h) => {
+    const e = document.createElement(t);
+    if (c) e.className = c;
+    if (h != null) e.innerHTML = h;
+    return e;
+  };
+  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function newRiser(over = {}) {
+    return Object.assign({ id: uid("r"), name: "Riser " + ((S && S.risers ? S.risers.length : 0) + 1), w: 2.44, d: 1.22, h: 0.4, x: siteDims().W / 2, z: 2.5, yaw: 0, gain: 0.08 }, over);
+  }
+  initThree();
+  initContent();
+  initLook();
   function drawLegend() {
     const lg = $("#legend");
     lg.innerHTML = "";
@@ -7035,503 +7569,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       updateLabels();
     }
   }
-  function exportMatrix() {
-    const E = new THREE.Matrix4();
-    if (S.mode === "model" && MODELGEO) {
-      const m = MODELGEO.mn;
-      E.makeScale(1 / (+S.model.scale || 1), 1 / (+S.model.scale || 1), 1 / (+S.model.scale || 1)).multiply(new THREE.Matrix4().makeRotationY(-(+S.model.rot || 0) * D2R)).multiply(new THREE.Matrix4().makeTranslation(m[0], m[1], m[2]));
-    }
-    return new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1).multiply(E);
-  }
-  function gridQuads(sf) {
-    const { nu, nv, P, N3 } = sf;
-    const ref = sf.kind === "screen" ? sf.ref : null;
-    const fac = (a, n) => ref && a ? clamp(Math.ceil(a / (3 * D2R)), 8, n - 1) : 1;
-    const K = fac(ref && arcOf(ref), nu), J = fac(ref && arcVOf(ref), nv);
-    const cols = [];
-    for (let k = 0; k <= K; k++) cols.push(Math.round(k / K * (nu - 1)));
-    const rows = [];
-    for (let j = 0; j <= J; j++) rows.push(Math.round(j / J * (nv - 1)));
-    const pt = (i, j) => {
-      const k = j * nu + i;
-      return [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]];
-    };
-    const a0 = V(...pt(0, 0)), a1 = V(...pt(1, 0)), a2 = V(...pt(0, 1));
-    const flip = a1.clone().sub(a0).cross(a2.clone().sub(a0)).dot(V(N3[0], N3[1], N3[2])) < 0;
-    const pos = [], uv = [];
-    const push = (i, j) => {
-      pos.push(...pt(i, j));
-      uv.push(i / (nu - 1), j / (nv - 1));
-    };
-    for (let c = 0; c < cols.length - 1; c++) for (let r = 0; r < rows.length - 1; r++) {
-      const i0 = cols[c], i1 = cols[c + 1], j0 = rows[r], j1 = rows[r + 1];
-      const q = flip ? [[i0, j0], [i1, j1], [i1, j0], [i0, j0], [i0, j1], [i1, j1]] : [[i0, j0], [i1, j0], [i1, j1], [i0, j0], [i1, j1], [i0, j1]];
-      q.forEach(([i, j]) => push(i, j));
-    }
-    return { pos, uv };
-  }
-  function surfaceTexture(sf) {
-    const { nu, nv, col } = sf;
-    const c = document.createElement("canvas");
-    c.width = nu;
-    c.height = nv;
-    const x = c.getContext("2d");
-    const im = x.createImageData(nu, nv);
-    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-      const k = j * nu + i, o = ((nv - 1 - j) * nu + i) * 4;
-      im.data[o] = clamp(col[k * 3] * 255, 0, 255);
-      im.data[o + 1] = clamp(col[k * 3 + 1] * 255, 0, 255);
-      im.data[o + 2] = clamp(col[k * 3 + 2] * 255, 0, 255);
-      im.data[o + 3] = 255;
-    }
-    x.putImageData(im, 0, 0);
-    const f = Math.max(1, Math.min(8, Math.floor(1024 / Math.max(nu, nv))));
-    if (f === 1) return c;
-    const b = document.createElement("canvas");
-    b.width = nu * f;
-    b.height = nv * f;
-    const y = b.getContext("2d");
-    y.imageSmoothingEnabled = true;
-    y.imageSmoothingQuality = "high";
-    y.drawImage(c, 0, 0, b.width, b.height);
-    return b;
-  }
-  function meshTris(o) {
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-    const a = g.attributes.position, v = V(), out = [];
-    for (let i = 0; i < a.count; i++) {
-      v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
-      out.push(v.x, v.y, v.z);
-    }
-    if (g !== o.geometry) g.dispose();
-    return out;
-  }
-  function collectExport(opt) {
-    const nodes = [], mats = {}, tex = [];
-    const mat = (key, name, c, alpha = 1, img = null) => {
-      if (!mats[key]) mats[key] = { name, c: c.slice ? c : [c.r, c.g, c.b], alpha, img };
-      return key;
-    };
-    const plain = { screen: [0.93, 0.93, 0.93], room: [0.78, 0.78, 0.78], stage: [0.32, 0.32, 0.34], riser: [0.28, 0.29, 0.32], model: [0.8, 0.8, 0.8] };
-    const surfMat = (sf) => {
-      if (opt.bake) {
-        const id = "t" + tex.length;
-        tex.push({ id, file: `textures/${id}-${sf.label.replace(/[^\w-]+/g, "_").slice(0, 40)}.png`, canvas: surfaceTexture(sf) });
-        return mat(id, "Brightness " + sf.label, [1, 1, 1], 1, tex[tex.length - 1].file);
-      }
-      return mat("k-" + sf.kind, { screen: "Screen", room: "Venue surface", stage: "Stage", riser: "Riser" }[sf.kind] || "Surface", plain[sf.kind] || plain.room);
-    };
-    const want = (sf) => sf.kind === "screen" ? opt.screens : sf.kind === "riser" ? opt.risers : opt.venue;
-    const byOwner = /* @__PURE__ */ new Map();
-    surfaces.filter((sf) => !sf.isModel && sf.nu > 0 && want(sf)).forEach((sf) => {
-      const { pos, uv } = gridQuads(sf);
-      const part = { pos, uv: opt.bake ? uv : null, mat: surfMat(sf) };
-      const cat = sf.kind === "screen" ? "Screens" : sf.kind === "riser" ? "Risers" : "Venue";
-      const own = sf.kind === "riser" && sf.ref ? "rs:" + sf.ref.id : sf.key;
-      let n = byOwner.get(own);
-      if (!n) {
-        n = { cat, name: sf.kind === "riser" && sf.ref ? sf.ref.name : sf.label, parts: [] };
-        byOwner.set(own, n);
-        nodes.push(n);
-      }
-      n.parts.push(part);
-    });
-    if (opt.model && MODELGEO) {
-      const T = MODELGEO.tris;
-      MODELGEO.names.forEach((nm, gi) => {
-        const pos = [];
-        for (let i = 0; i < MODELGEO.count; i++) if (MODELGEO.tg[i] === gi) for (let c = 0; c < 9; c++) pos.push(T[i * 9 + c]);
-        if (pos.length) nodes.push({ cat: "Imported model", name: nm, parts: [{ pos, mat: mat("k-model", "Model surface", plain.model) }] });
-      });
-    }
-    if (opt.proj || opt.ppl) {
-      const keep = S.sel;
-      S.sel = null;
-      buildObjects();
-      S.sel = keep;
-      dirty.objs = true;
-      G.objs.updateMatrixWorld(true);
-      G.objs.children.forEach((g) => {
-        if (!g.isGroup) return;
-        let pk = null;
-        g.traverse((o) => {
-          if (!pk && o.userData.pick) pk = o.userData.pick;
-        });
-        if (!pk) return;
-        if (pk.kind === "proj" && !opt.proj || pk.kind === "ppl" && !opt.ppl) return;
-        let name, cat;
-        if (pk.kind === "proj") {
-          const p = S.projectors.find((x) => x.id === pk.id);
-          if (!p) return;
-          name = `${p.name} (${modelOf2(p).name})`;
-          cat = "Projectors";
-        } else {
-          const i = S.people.findIndex((x) => x.id === pk.id);
-          if (i < 0) return;
-          name = personLabel(S.people[i], i);
-          cat = "People";
-        }
-        const parts = [];
-        g.traverse((o) => {
-          if (!o.isMesh) return;
-          const c = o.material.color, a = o.material.transparent ? o.material.opacity : 1;
-          parts.push({ pos: meshTris(o), mat: mat("c-" + c.getHexString() + "-" + a, (pk.kind === "proj" ? "Projector " : "Figure ") + "#" + c.getHexString(), c, a) });
-        });
-        nodes.push({ cat, name, parts });
-      });
-    }
-    if (opt.beams) {
-      const ms = rayBegin();
-      PJ.forEach((q) => {
-        if (!q.on) return;
-        const cs = [0, 1, 2, 3].map((i) => {
-          const [X, Y] = picEdge(q, i, i, 0);
-          const d = q.f.clone().add(q.r.clone().multiplyScalar(q.cx + X)).add(q.u.clone().multiplyScalar(q.cy + Y)).normalize();
-          const h = castRay(q.L, d, ms);
-          return h ? h.point : q.L.clone().add(d.multiplyScalar(30));
-        });
-        const pos = [];
-        cs.forEach((c, i) => {
-          const n = cs[(i + 1) % 4];
-          pos.push(q.L.x, q.L.y, q.L.z, c.x, c.y, c.z, n.x, n.y, n.z);
-        });
-        const col = new THREE.Color(q.p.color);
-        nodes.push({ cat: "Beams", name: q.p.name + " beam", parts: [{ pos, mat: mat("b-" + col.getHexString(), "Beam " + q.p.name, col, 0.22) }] });
-      });
-      rayEnd(ms);
-    }
-    return { nodes, mats, tex };
-  }
-  var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
-  function writeDAE(X) {
-    const F = exportMatrix(), v = V(), f = (n) => +n.toFixed(5);
-    const geo = [], vis = [];
-    let gid = 0;
-    const mk = Object.keys(X.mats);
-    const mid = (k) => "m" + mk.indexOf(k);
-    const cats = [...new Set(X.nodes.map((n) => n.cat))];
-    cats.forEach((cat, ci) => {
-      const kids = [];
-      X.nodes.filter((n) => n.cat === cat).forEach((n, ni) => {
-        const inst = [];
-        n.parts.forEach((pt) => {
-          const id = "g" + gid++;
-          const uvOn = !!pt.uv;
-          const map = /* @__PURE__ */ new Map(), P = [], U = [], idx = [];
-          for (let i = 0; i < pt.pos.length / 3; i++) {
-            v.set(pt.pos[i * 3], pt.pos[i * 3 + 1], pt.pos[i * 3 + 2]).applyMatrix4(F);
-            const p = [f(v.x), f(v.y), f(v.z)];
-            const u = uvOn ? [f(pt.uv[i * 2]), f(pt.uv[i * 2 + 1])] : [];
-            const key = p.concat(u).join(",");
-            let k = map.get(key);
-            if (k === void 0) {
-              k = P.length / 3;
-              map.set(key, k);
-              P.push(...p);
-              U.push(...u);
-            }
-            idx.push(k);
-          }
-          const tri = [];
-          for (let i = 0; i + 2 < idx.length; i += 3) if (idx[i] !== idx[i + 1] && idx[i + 1] !== idx[i + 2] && idx[i] !== idx[i + 2]) tri.push(idx[i], idx[i + 1], idx[i + 2]);
-          if (!tri.length) return;
-          geo.push(`<geometry id="${id}" name="${xesc(n.name)}"><mesh>
-<source id="${id}-p"><float_array id="${id}-pa" count="${P.length}">${P.join(" ")}</float_array><technique_common><accessor source="#${id}-pa" count="${P.length / 3}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
-${uvOn ? `<source id="${id}-t"><float_array id="${id}-ta" count="${U.length}">${U.join(" ")}</float_array><technique_common><accessor source="#${id}-ta" count="${U.length / 2}" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>
-` : ""}<vertices id="${id}-v"><input semantic="POSITION" source="#${id}-p"/></vertices>
-<triangles material="mat" count="${tri.length / 3}"><input semantic="VERTEX" source="#${id}-v" offset="0"/>${uvOn ? `<input semantic="TEXCOORD" source="#${id}-t" offset="0" set="0"/>` : ""}<p>${tri.join(" ")}</p></triangles></mesh></geometry>`);
-          inst.push(`<instance_geometry url="#${id}"><bind_material><technique_common><instance_material symbol="mat" target="#${mid(pt.mat)}">${uvOn ? '<bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>' : ""}</instance_material></technique_common></bind_material></instance_geometry>`);
-        });
-        if (inst.length) kids.push(`<node id="n${ci}_${ni}" name="${xesc(n.name)}" type="NODE">${inst.join("")}</node>`);
-      });
-      if (kids.length) vis.push(`<node id="c${ci}" name="${xesc(cat)}" type="NODE">
-${kids.join("\n")}
-</node>`);
-    });
-    const imgs = [], fx = [], mt = [];
-    mk.forEach((k, i) => {
-      const m = X.mats[k];
-      const c = m.c.map((x) => f(x)).join(" ");
-      if (m.img) imgs.push(`<image id="i${i}"><init_from>${xesc(m.img)}</init_from></image>`);
-      const diff = m.img ? `<texture texture="s${i}-samp" texcoord="UVSET0"/>` : `<color>${c} 1</color>`;
-      const tr = m.alpha < 1 ? `<transparent opaque="A_ONE"><color>1 1 1 ${f(m.alpha)}</color></transparent><transparency><float>1</float></transparency>` : "";
-      fx.push(`<effect id="fx${i}"><profile_COMMON>${m.img ? `<newparam sid="s${i}-surf"><surface type="2D"><init_from>i${i}</init_from></surface></newparam><newparam sid="s${i}-samp"><sampler2D><source>s${i}-surf</source></sampler2D></newparam>` : ""}<technique sid="common"><lambert><diffuse>${diff}</diffuse>${tr}</lambert></technique></profile_COMMON><extra><technique profile="GOOGLEEARTH"><double_sided>1</double_sided></technique></extra></effect>`);
-      mt.push(`<material id="m${i}" name="${xesc(m.name)}"><instance_effect url="#fx${i}"/></material>`);
-    });
-    return `<?xml version="1.0" encoding="utf-8"?>
-<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
-<asset><contributor><authoring_tool>BeamerBuddy</authoring_tool></contributor><created>${(/* @__PURE__ */ new Date()).toISOString()}</created><modified>${(/* @__PURE__ */ new Date()).toISOString()}</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
-<library_images>${imgs.join("\n")}</library_images>
-<library_effects>${fx.join("\n")}</library_effects>
-<library_materials>${mt.join("\n")}</library_materials>
-<library_geometries>
-${geo.join("\n")}
-</library_geometries>
-<library_visual_scenes><visual_scene id="scene" name="${xesc(S.name)}"><node id="root" name="${xesc(S.name)}" type="NODE">
-${vis.join("\n")}
-</node></visual_scene></library_visual_scenes>
-<scene><instance_visual_scene url="#scene"/></scene>
-</COLLADA>
-`;
-  }
-  var CRC = (() => {
-    const t = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-      t[n] = c >>> 0;
-    }
-    return t;
-  })();
-  function crc32(b) {
-    let c = 4294967295;
-    for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ c >>> 8;
-    return (c ^ 4294967295) >>> 0;
-  }
-  function makeZip(files) {
-    const enc = new TextEncoder(), parts = [], cd = [];
-    let off = 0;
-    const d = /* @__PURE__ */ new Date();
-    const dt = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate(), tm = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1;
-    files.forEach(({ name, data }) => {
-      const nm = enc.encode(name), crc = crc32(data), h = new DataView(new ArrayBuffer(30));
-      [[0, 67324752, 4], [4, 20, 2], [6, 2048, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, val, n]) => n === 4 ? h.setUint32(o, val, true) : h.setUint16(o, val, true));
-      parts.push(new Uint8Array(h.buffer), nm, data);
-      const c = new DataView(new ArrayBuffer(46));
-      [[0, 33639248, 4], [4, 20, 2], [6, 20, 2], [8, 2048, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, val, n]) => n === 4 ? c.setUint32(o, val, true) : c.setUint16(o, val, true));
-      cd.push(new Uint8Array(c.buffer), nm);
-      off += 30 + nm.length + data.length;
-    });
-    const cdLen = cd.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
-    [[0, 101010256, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cdLen, 4], [16, off, 4], [20, 0, 2]].forEach(([o, val, n]) => n === 4 ? e.setUint32(o, val, true) : e.setUint16(o, val, true));
-    return new Blob([...parts, ...cd, new Uint8Array(e.buffer)], { type: "application/zip" });
-  }
-  function downloadBlob(blob, name) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
-    }, 1500);
-  }
-  async function exportSketchUp(opt) {
-    const X = collectExport(opt);
-    if (!X.nodes.length) {
-      toast("Nothing to export. Tick at least one item.");
-      return;
-    }
-    const base = (S.name || "plan").replace(/[^\w -]+/g, "").trim().replace(/\s+/g, "-") || "plan";
-    const dae = writeDAE(X);
-    if (!X.tex.length) {
-      downloadBlob(new Blob([dae], { type: "model/vnd.collada+xml" }), base + ".dae");
-      toast("Exported " + base + ".dae");
-      return;
-    }
-    const files = [{ name: base + ".dae", data: new TextEncoder().encode(dae) }];
-    for (const t of X.tex) {
-      const b = await new Promise((r) => t.canvas.toBlob(r, "image/png"));
-      files.push({ name: t.file, data: new Uint8Array(await b.arrayBuffer()) });
-    }
-    downloadBlob(makeZip(files), base + "-sketchup.zip");
-    toast("Exported " + base + "-sketchup.zip. Unzip it before importing.");
-  }
-  $("#skpBtn").addEventListener("click", () => openModal("Export to SketchUp", (b) => {
-    const isM = S.mode === "model";
-    const o = { venue: !isM || !!S.model.ground, model: false, screens: true, risers: true, proj: true, beams: true, ppl: true, bake: false };
-    b.append(el("p", "note", "Downloads a COLLADA (.dae) file of the layout. In SketchUp Pro / Studio on desktop: File → Import…, set the file type to COLLADA (*.dae), then pick the file. Each item comes in as a named group, sorted into Venue, Screens, Risers, Projectors, Beams and People."));
-    if (isM) b.append(el("p", "note", "Your plan uses an imported model, so the export uses that model’s own coordinates. Import it into the original SketchUp file with <b>Options → Preserve drawing origin</b> ticked and everything lands in place on top of your existing geometry."));
-    const g = el("div", "grid2");
-    const ck = (k, t, dis) => {
-      const l = el("label", "check");
-      const i = el("input");
-      i.type = "checkbox";
-      i.id = "f-skp-" + k;
-      i.checked = o[k];
-      i.disabled = !!dis;
-      i.addEventListener("change", () => {
-        o[k] = i.checked;
-      });
-      l.append(i, document.createTextNode(t));
-      return l;
-    };
-    g.append(ck("venue", isM ? "Ground plane" : S.mode === "theatre" ? "Theatre shell" : S.mode === "outdoor" ? "Ground / site" : "Room (walls, floor, ceiling)", isM && !S.model.ground), ck("screens", "Screens"), ck("risers", "Risers"), ck("proj", "Projectors"), ck("beams", "Projector beams (translucent)"), ck("ppl", "People & instruments"));
-    if (isM) g.append(ck("model", "Imported model geometry (leave off when importing back into the original file)"));
-    b.append(g);
-    const bk = el("div", "sec");
-    bk.append(ck("bake", "Paint surfaces with the current “Show” view (heatmap, overlap, edges…) as textures"), el("p", "note", "With textures on, you get a .zip: unzip it and import the .dae, keeping the textures folder beside it. Imported-model surfaces stay plain; SketchUp can’t show per-vertex colour."));
-    b.append(bk);
-    const r = el("div", "row");
-    r.append(btn("Download", async () => {
-      try {
-        await exportSketchUp(o);
-        $("#modal").hidden = true;
-      } catch (e) {
-        toast("Export failed: " + (e.message || e));
-      }
-    }, "btn sm pri"));
-    b.append(r);
-  }));
-  function aimAt(p, pt) {
-    const L = lensPos(p);
-    const d = pt.clone().sub(L);
-    p.yaw = +(Math.atan2(-d.x, -d.z) / D2R).toFixed(2);
-    p.pitch = +(Math.atan2(d.y, Math.hypot(d.x, d.z)) / D2R).toFixed(2);
-  }
-  function zoomForWidth(p, width, dist) {
-    const m = modelOf2(p);
-    const [a, b] = lensRange2(p);
-    const tr = dist / width;
-    p.zoom = b > a ? clamp((tr - a) / (b - a), 0, 1) : 0;
-  }
-  function preset(name) {
-    const ns = freshState();
-    setS(ns);
-    if (name === "basic") {
-      S.name = "Basic gallery";
-      S.room = { ...S.room, L: 12, W: 9, H: 4 };
-      S.ambient = 1;
-      S.target = 100;
-      const sc = newScreen({ name: "Wall screen", w: 6, h: 3.375, aspect: "16:9", x: 4.5, z: 0.04, elev: 0.4, gain: 1 });
-      S.screens.push(sc);
-      const p = newProjector({ name: "P1", model: "barco-g62-w14", x: 4.5, z: 10, h: 3.6, color: COLORS[0] });
-      p.lens = "g-152";
-      S.projectors.push(p);
-      fitTemp(p, sc);
-      S.people.push(newPerson({ type: "standing", x: 3.6, z: 6 }), newPerson({ type: "standing", x: 5.6, z: 7.5 }));
-      S.sel = { kind: "proj", id: p.id };
-    } else if (name === "theatre") {
-      S.name = "Proscenium theatre";
-      S.mode = "theatre";
-      S.th = thDefaults();
-      S.ambient = 0.5;
-      S.target = 80;
-      const g = thG();
-      const sc = newScreen({ name: "Cyc", w: 16, h: 8, aspect: "2:1", x: g.cx, z: 0.4, elev: 0.3, gain: 0.8 });
-      S.screens.push(sc);
-      const p = newProjector({ name: "Booth", model: "christie-griffyn-4k50-rgb", x: g.cx, z: +(g.L - 0.7).toFixed(2), h: 2.6, lvl: "balcony", color: COLORS[0] });
-      p.lens = "ch4k-195326";
-      S.projectors.push(p);
-      fitTemp(p, sc);
-      S.people.push(newPerson({ type: "standing", x: g.cx - 2, z: 8.5, yaw: 0 }), newPerson({ type: "arms", x: g.cx + 1.5, z: 9.6, yaw: 0 }), newPerson({ type: "standing", x: g.cx, z: 12, yaw: 0 }));
-      fillSeats("house");
-      fillSeats("bal");
-      S.sel = { kind: "proj", id: p.id };
-    } else if (name === "concert") {
-      S.name = "Band in front of a projection wall";
-      S.room = { ...S.room, L: 20, W: 14, H: 7 };
-      S.ambient = 5;
-      S.target = 120;
-      const sc = newScreen({ name: "Upstage wall", w: 12, h: 6.75, aspect: "16:9", x: 7, z: 0.04, elev: 0.2, gain: 1 });
-      S.screens.push(sc);
-      const p1 = newProjector({ name: "FOH projector", model: "barco-udx-4k40-flex", x: 7, z: 18.5, h: 3.2, color: COLORS[0] });
-      p1.lens = "tld-150";
-      S.projectors.push(p1);
-      fitTemp(p1, sc);
-      placeBand();
-      for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "standing", x: 3.6 + i * 1, z: 9 + r * 1.1, hh: 1.6 + (i * 7 + r * 3) % 5 * 0.07 }));
-      S.sel = { kind: "scr", id: sc.id };
-    } else if (name === "gallery") {
-      S.name = "Gallery: blended wall + floor";
-      S.room = { ...S.room, L: 16, W: 11, H: 5 };
-      S.ambient = 1;
-      S.target = 100;
-      const sc = newScreen({ name: "Feature wall", w: 9.6, h: 4.2, aspect: "custom", x: 5.5, z: 0.04, elev: 0.4, gain: 0.85 });
-      S.screens.push(sc);
-      const p1 = newProjector({ name: "P1 left", model: "barco-udx-4k32", x: 3.9, z: 13, h: 4.4, color: COLORS[0] });
-      p1.lens = "tld-150";
-      const p2 = newProjector({ name: "P2 right", model: "barco-udx-4k32", x: 7.1, z: 13, h: 4.4, color: COLORS[1] });
-      p2.lens = "tld-150";
-      S.projectors.push(p1, p2);
-      [p1, p2].forEach((p, i) => {
-        const tx = i ? 7.1 : 3.9;
-        const t = V(tx, sc.elev + sc.h / 2, 0.04);
-        aimAt(p, t);
-        zoomForWidth(p, 6.9, lensPos(p).distanceTo(t));
-      });
-      const p3 = newProjector({ name: "P3 floor", model: "christie-dwu1100-gs", x: 5.5, z: 8.5, h: 4.85, pitch: -90, yaw: 0, color: COLORS[2] });
-      p3.lens = "gs-095";
-      p3.zoom = 0.35;
-      S.projectors.push(p3);
-      S.people.push(newPerson({ type: "standing", x: 4.2, z: 6.2 }), newPerson({ type: "standing", x: 6.8, z: 10.4, hh: 1.9 }), newPerson({ type: "child", x: 5.8, z: 8.2 }), newPerson({ type: "floor", x: 5.2, z: 9.1 }), newPerson({ type: "chair", x: 2.2, z: 7.5 }), newPerson({ type: "wheel", x: 8.6, z: 6.5 }));
-      S.sel = { kind: "proj", id: p1.id };
-    } else if (name === "field") {
-      S.name = "Outdoor sloped field";
-      S.mode = "outdoor";
-      S.site = { L: 70, W: 60, rise: 1, run: 12, dir: 0, gain: 0.18 };
-      S.ambient = 1;
-      S.target = 75;
-      S.room.H = 10;
-      const sc = newScreen({ name: "Field screen", w: 24, h: 13.5, aspect: "16:9", x: 30, z: 6, elev: 1.5, gain: 1 });
-      S.screens.push(sc);
-      const p1 = newProjector({ name: "P1 stack A", model: "christie-griffyn-4k50-rgb", x: 29, z: 48, h: 2.2, color: COLORS[0] });
-      p1.lens = "ch4k-145217";
-      const p2 = newProjector({ name: "P2 stack B", model: "christie-griffyn-4k50-rgb", x: 31, z: 48, h: 2.2, color: COLORS[1] });
-      p2.lens = "ch4k-145217";
-      S.projectors.push(p1, p2);
-      [p1, p2].forEach((p) => {
-        const t = screenWorld(sc, 0.5, 0.5).p;
-        aimAt(p, t);
-        const q = prep().find((x) => x.p === p);
-        const dist = lensPos(p).distanceTo(t);
-        const [a, b] = lensRange2(p);
-        const tr = dist / Math.max(sc.w / (q.Wc / q.W1), sc.h / (q.Hc / q.W1));
-        p.zoom = clamp((tr - a) / (b - a), 0, 1);
-      });
-      for (let i = 0; i < 10; i++) S.people.push(newPerson({ type: "floor", x: 22 + i * 1.8, z: 22 }));
-      for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "chair", x: 23 + i * 2, z: 30 }));
-      S.people.push(newPerson({ type: "standing", x: 30.2, z: 38, hh: 1.85 }), newPerson({ type: "arms", x: 29.6, z: 45 }), newPerson({ type: "standing", x: 12, z: 40 }));
-      S.sel = { kind: "scr", id: sc.id };
-    } else if (name === "round") {
-      S.name = "360° immersive room";
-      S.room = { ...S.room, L: 16, W: 16, H: 5 };
-      S.ambient = 0.1;
-      S.target = 80;
-      const R = 6.5;
-      const sc = newScreen({ name: "Panorama", type: "curved", w: +(2 * PI * R).toFixed(3), h: 4.2, aspect: "custom", R, x: 8, z: 8 - R, elev: 0.3, gain: 1 });
-      S.screens.push(sc);
-      for (let i = 0; i < 6; i++) {
-        const a = i * 60;
-        const p = newProjector({ name: "P" + (i + 1), model: "barco-g62-w14", x: 8, z: 8, h: 4.6, color: COLORS[i % COLORS.length] });
-        p.lens = "g-065";
-        p.x = +(8 + Math.sin(a * D2R) * 0.5).toFixed(3);
-        p.z = +(8 + Math.cos(a * D2R) * 0.5).toFixed(3);
-        p.yaw = a;
-        p.pitch = -18;
-        p.zoom = 0;
-        S.projectors.push(p);
-      }
-      S.people.push(newPerson({ type: "standing", x: 7, z: 9 }), newPerson({ type: "standing", x: 9.5, z: 6.5 }), newPerson({ type: "floor", x: 8.6, z: 9.6 }), newPerson({ type: "child", x: 6.2, z: 7 }));
-      S.sel = { kind: "scr", id: sc.id };
-    } else if (name === "curve") {
-      S.name = "Curved screen, 2.39:1";
-      S.room = { ...S.room, L: 22, W: 16, H: 7 };
-      S.ambient = 0.1;
-      S.target = 48;
-      const sc = newScreen({ name: "Scope curve", type: "curved", w: 13.4, h: 5.6, aspect: "2.39:1", R: 16, x: 8, z: 0.3, elev: 0.8, gain: 1.3 });
-      S.screens.push(sc);
-      const p = newProjector({ name: "Booth", model: "christie-griffyn-4k35-rgb", x: 8, z: 21.5, h: 4.2, content: "2.39", color: COLORS[0] });
-      p.lens = "ch4k-113166";
-      S.projectors.push(p);
-      for (let r = 0; r < 4; r++) for (let i = 0; i < 8; i++) S.people.push(newPerson({ type: "chair", x: 4.5 + i, z: 10 + r * 1.6 }));
-      S.sel = { kind: "proj", id: p.id };
-      fitTemp(p, sc);
-    }
-    S.projectors.forEach((p) => {
-      if (p.target === "auto" && S.screens[0]) p.target = "auto";
-    });
-  }
-  function fitTemp(p, s) {
-    const c = screenWorld(s, 0.5, 0.5).p;
-    aimAt(p, c);
-    const q = prep().find((x) => x.p === p);
-    const dist = lensPos(p).distanceTo(c);
-    const tr = dist / Math.max(chordOf(s) / (q.Wc / q.W1), chordHOf(s) / (q.Hc / q.W1));
-    const [a, b] = lensRange2(p);
-    p.zoom = clamp((tr - a) / (b - a), 0, 1);
-  }
+  initZip();
+  initCollada();
   var u1 = () => S.units === "ft" ? "3 ft" : "1 m";
   var u15 = () => S.units === "ft" ? "4.5 ft" : "1.5 m";
   var HELP = {
@@ -8132,11 +8171,11 @@ ${vis.join("\n")}
       if (v && v.name === S.model.name) {
         loadModelData(v.name, v.ext, v.data, false);
       } else {
-        MODELMSG = `Import ${S.model.name} again to see the model on this device.`;
+        setMODELMSG(`Import ${S.model.name} again to see the model on this device.`);
         render();
       }
     }).catch(() => {
-      MODELMSG = "This browser blocked storage. Import the model file again.";
+      setMODELMSG("This browser blocked storage. Import the model file again.");
       render();
     });
   }

@@ -20,3 +20,12 @@ export function setPickables(v) { return pickables = v; }
 
 export let quads=[];
 export function setQuads(v) { return quads = v; }
+
+export let MODELMSG='';
+export function setMODELMSG(v) { return MODELMSG = v; }
+
+export let CSLOT=[];
+export function setCSLOT(v) { return CSLOT = v; }
+
+export let CEXPN=0;
+export function setCEXPN(v) { return CEXPN = v; }

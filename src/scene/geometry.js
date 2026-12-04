@@ -1,6 +1,6 @@
 // Venue geometry helpers: slopes, the theatre's dimensions, screen and riser frames, curved-screen maths. Uses three.js vectors.
 import { D2R, PI, clamp } from '../core/units.js';
-import { MODELGEO, modelGround } from '../main.js';
+import { MODELGEO, modelGround } from './model.js';
 import { S } from '../state/live.js';
 /* ============================== GEOMETRY HELPERS ============================== */
 export const V=(x,y,z)=>new THREE.Vector3(x,y,z);
