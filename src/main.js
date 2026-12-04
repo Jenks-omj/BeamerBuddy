@@ -8,6 +8,8 @@ import { MODELS, MODEL, FAM, bodyKeys, orientOf, CUSTOM_LENS } from './core/cata
 import { shiftSpec, hRange, restShift, shiftUse } from './core/catalog/shift.js';
 import { lensRangeFor } from './core/catalog/library.js';
 import { projectorOptics } from './core/optics.js';
+import { illuminate, screenStats, projectorAverage } from './core/light.js';
+import { buildCapsules } from './core/occlusion.js';
 import { KS_CORNERS, homog, rectInQuad, ksAngles, ksSpec, applyKeystone, picEdge, ksSpecText } from './core/keystone.js';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -461,34 +463,9 @@ function prep(){
   return S.projectors.map((p,k)=>projectorOptics(p,k,{model:modelOf(p),lens:lensOf(p),range:lensRange(p),
     contentAspect:p.content==='native'?null:aspectVal(p.content),L:lensPos(p),basis:projBasis(p),derate:S.derate,uniformity:S.uniformity}));
 }
-function blockedByQuads(Lx,Ly,Lz,dx,dy,dz,owner){
-  for(let i=0;i<quads.length;i++){const q=quads[i];if(q.owner===owner)continue;
-    const den=q.nx*dx+q.ny*dy+q.nz*dz;if(den>-1e-12&&den<1e-12)continue;
-    const t=(q.nx*(q.ox-Lx)+q.ny*(q.oy-Ly)+q.nz*(q.oz-Lz))/den;if(t<=1e-4||t>=0.999)continue;
-    const wx=Lx+t*dx-q.ox,wy=Ly+t*dy-q.oy,wz=Lz+t*dz-q.oz;
-    const u=(wx*q.ax+wy*q.ay+wz*q.az)/q.aa;if(u<0||u>1)continue;
-    const v=(wx*q.bx+wy*q.by+wz*q.bz)/q.bb;if(v<0||v>1)continue;return true;}
-  return false;
-}
 let CAPS=[];
-/* every person (and their instrument) becomes a list of capsules in world space; CAPS[i] = {i, parts:[...]} */
-function buildCaps(){CAPS=S.people.map((h,i)=>{const t=PT[h.type]||PT.standing;const H=personH(h),r=t.r,g=personBase(h);const yw=(h.yaw||0)*D2R,c=Math.cos(yw),s=Math.sin(yw);
-  const W=(lx,ly,lz)=>[h.x+lx*c+lz*s,g+ly,h.z-lx*s+lz*c];
-  const parts=[[[h.x,g+r,h.z],[h.x,g+Math.max(H-r,r+.01),h.z],r]];
-  (t.props||[]).forEach(p=>parts.push([W(p[0],p[1],p[2]),W(p[3],p[4],p[5]),p[6]]));
-  let mnx=1e9,mny=1e9,mnz=1e9,mxx=-1e9,mxy=-1e9,mxz=-1e9;
-  const P=parts.map(([a,b,rr])=>{mnx=Math.min(mnx,a[0]-rr,b[0]-rr);mxx=Math.max(mxx,a[0]+rr,b[0]+rr);mny=Math.min(mny,a[1]-rr,b[1]-rr);mxy=Math.max(mxy,a[1]+rr,b[1]+rr);mnz=Math.min(mnz,a[2]-rr,b[2]-rr);mxz=Math.max(mxz,a[2]+rr,b[2]+rr);
-    const ex=b[0]-a[0],ey=b[1]-a[1],ez=b[2]-a[2];const e=Math.max(ex*ex+ey*ey+ez*ez,1e-6);return {ax:a[0],ay:a[1],az:a[2],ex,ey,ez,e,r2:rr*rr};});
-  return {i,parts:P,box:[mnx,mny,mnz,mxx,mxy,mxz]};});}
-function segSeg(Lx,Ly,Lz,dx,dy,dz,c){
-  const rx=Lx-c.ax,ry=Ly-c.ay,rz=Lz-c.az;const a=dx*dx+dy*dy+dz*dz,e=c.e,f=c.ex*rx+c.ey*ry+c.ez*rz,cc=dx*rx+dy*ry+dz*rz,b=dx*c.ex+dy*c.ey+dz*c.ez;const den=a*e-b*b;
-  let s=den>1e-12?clamp((b*f-cc*e)/den,0,1):0;let t=(b*s+f)/e;
-  if(t<0){t=0;s=clamp(-cc/a,0,1);}else if(t>1){t=1;s=clamp((b-cc)/a,0,1);}
-  if(s>0.995)return false; // touching the receiving point itself is not a shadow
-  const px=Lx+dx*s-(c.ax+c.ex*t),py=Ly+dy*s-(c.ay+c.ey*t),pz=Lz+dz*s-(c.az+c.ez*t);return px*px+py*py+pz*pz<c.r2;
-}
-function segBox(Lx,Ly,Lz,dx,dy,dz,b){let t0=0,t1=1;const o=[Lx,Ly,Lz],d=[dx,dy,dz];for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-12){if(o[k]<b[k]||o[k]>b[k+3])return false;}else{let ta=(b[k]-o[k])/d[k],tb=(b[k+3]-o[k])/d[k];if(ta>tb){const x=ta;ta=tb;tb=x;}t0=Math.max(t0,ta);t1=Math.min(t1,tb);if(t0>t1)return false;}}return true;}
-function segCap(Lx,Ly,Lz,dx,dy,dz,c){if(!segBox(Lx,Ly,Lz,dx,dy,dz,c.box))return false;for(const p of c.parts)if(segSeg(Lx,Ly,Lz,dx,dy,dz,p))return true;return false;}
+/* every person (and their instrument) becomes capsules in world space (core/occlusion.js) */
+function buildCaps(){CAPS=buildCapsules(S.people,{PT,personH,personBase});}
 /* ---------- keystone correction: digital, so it reshapes the picture on the chip instead of moving the lens ---------- */
 /* The picture is squeezed into a quad K on the chip so it lands as an upright rectangle on the flat surface under its centre. q.K holds
    K's corners (chip units, relative to the content centre, order (−,−) (+,−) (+,+) (−,+)) and q.H the homography K → content rectangle.
@@ -514,50 +491,20 @@ function ksText(q){const k=q.ks;if(!k||k.state==='nohit')return '';const sq=k.ne
 
 function compute(){
   const t0=performance.now();PJ=prep();buildCaps();{const ms=rayBegin();PJ.forEach(q=>{if(q.on)ksApply(q,ms);});rayEnd(ms);}
-  const nP=PJ.length;const pAcc=PJ.map(()=>({}));const shadowBy={};
-  const cview=S.view==='content';CSLOT=cview?PJ.map((q,k)=>k).filter(k=>PJ[k].on).slice(0,CMAX):[];const slotOf=new Int8Array(nP).fill(-1);CSLOT.forEach((k,j)=>slotOf[k]=j);
-  for(const sf of surfaces){
-    const P=sf.P,Nn=sf.N3,E=sf.E,cnt=sf.cnt,src=sf.src,sh=sf.sh;const isScr=sf.kind==='screen';
-    if(cview){if(!sf.W0){sf.W0=new Float32Array(sf.N*4);sf.W1=new Float32Array(sf.N*4);}else{sf.W0.fill(0);sf.W1.fill(0);}}const wg=sf.gain/PI/Math.max(1,S.target);
-    const acc=PJ.map(()=>({sum:0,n:0}));const shp=isScr?(shadowBy[sf.key]=new Uint32Array(S.people.length)):null;
-    for(let i=0;i<sf.N;i++){
-      const px=P[i*3],py=P[i*3+1],pz=P[i*3+2],nx=Nn[i*3],ny=Nn[i*3+1],nz=Nn[i*3+2];
-      let e=0,c=0,best=-1,bestE=0,s=0;
-      for(let k=0;k<nP;k++){const q=PJ[k];if(!q.on)continue;
-        const dx=px-q.L.x,dy=py-q.L.y,dz=pz-q.L.z;const z=dx*q.f.x+dy*q.f.y+dz*q.f.z;if(z<1e-3)continue;
-        const xn=(dx*q.r.x+dy*q.r.y+dz*q.r.z)/z-q.cx,yn=(dx*q.u.x+dy*q.u.y+dz*q.u.z)/z-q.cy;const hw=q.Wc/2,hh=q.Hc/2;
-        let out=xn<-hw||xn>hw||yn<-hh||yn>hh;const sl=slotOf[k];
-        if(q.H&&!out){const H=q.H,w=H[6]*xn+H[7]*yn+H[8],X=(H[0]*xn+H[1]*yn+H[2])/w,Y=(H[3]*xn+H[4]*yn+H[5])/w;out=!(w>0)||X<-hw||X>hw||Y<-hh||Y>hh;}if(out&&(sl<0||Math.abs(xn)>hw*1.25||Math.abs(yn)>hh*1.25))continue;
-        const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);let ci=-(dx*nx+dy*ny+dz*nz)/dist;if(ci<=0){if(sf.rear)ci=-ci;else continue;}
-        if(quads.length&&blockedByQuads(q.L.x,q.L.y,q.L.z,dx,dy,dz,sf.owner))continue;
-        if(BVH&&S.mode==='model'&&bvhTrace(q.L.x,q.L.y,q.L.z,dx,dy,dz,1e-3,1-.02/dist,true))continue;
-        let hit=-1;for(let j=0;j<CAPS.length;j++){if(segCap(q.L.x,q.L.y,q.L.z,dx,dy,dz,CAPS[j])){hit=j;break;}}
-        if(hit>=0){if(!out){s=1;if(shp)shp[hit]++;}continue;}
-        const ca=z/dist;const rr=.5*(xn/hw)*(xn/hw)+.5*(yn/hh)*(yn/hh);const vig=(1-(1-q.un)*rr)*q.vn;
-        const ek=q.sigma*ci/(ca*z*z)*vig;if(sl>=0)(sl<4?sf.W0:sf.W1)[i*4+(sl&3)]=ek*wg;if(out)continue;e+=ek;c++;if(ek>bestE){bestE=ek;best=k;}
-        acc[k].sum+=ek;acc[k].n++;
-      }
-      E[i]=e;cnt[i]=c;src[i]=best;sh[i]=s;
-    }
-    PJ.forEach((q,k)=>{pAcc[k][sf.key]=acc[k];});
-    if(cview)contentAttrs(sf);
-  }
+  const cview=S.view==='content';CSLOT=cview?PJ.map((q,k)=>k).filter(k=>PJ[k].on).slice(0,CMAX):[];const slotOf=new Int8Array(PJ.length).fill(-1);CSLOT.forEach((k,j)=>slotOf[k]=j);
+  const {pAcc,shadowBy}=illuminate(surfaces,PJ,{quads,caps:CAPS,bvhTrace:BVH&&S.mode==='model'?bvhTrace:null},
+    {target:S.target,peopleCount:S.people.length,slotOf,contentView:cview},cview?contentAttrs:null);
 
   // stats
   const amb=S.ambient;stats={scr:{},proj:{},warn:[],ms:0};
-  for(const sf of surfaces){if(sf.kind!=='screen')continue;
-    let cov=0,sum=0,mn=Infinity,mx=0,ov=0,shd=0;const g=sf.gain/PI;
-    for(let i=0;i<sf.N;i++){if(sf.cnt[i]>0){cov++;const Lv=sf.E[i]*g;sum+=Lv;if(Lv<mn)mn=Lv;if(Lv>mx)mx=Lv;if(sf.cnt[i]>1)ov++;}if(sf.sh[i])shd++;}
-    const avg=cov?sum/cov:0;const Lamb=amb*g;
-    stats.scr[sf.ref.id]={sf,cov:cov/sf.N,avg,mn:cov?mn:0,mx,ov:cov?ov/sf.N:0,shd:shd/sf.N,contrast:Lamb>0?(avg+Lamb)/Lamb:Infinity,shadowBy:shadowBy[sf.key]};
-  }
+  for(const sf of surfaces){if(sf.kind!=='screen')continue;stats.scr[sf.ref.id]=screenStats(sf,amb,shadowBy[sf.key]);}
   if(cview){const top=Math.max(S.target,...Object.values(stats.scr).map(x=>x.avg));CUNI.EXP.value=S.target/top;CEXPN=top;contentUniforms();}
   const meshes=rayBegin();
   PJ.forEach((q,k)=>{
     const hit=castRay(q.L,q.f.clone().add(q.r.clone().multiplyScalar(q.cx)).add(q.u.clone().multiplyScalar(q.cy)).normalize(),meshes);
     let tgt=null,dist=null,key=null;if(hit){key=hit.key;tgt=surfaces.find(s=>s.key===key);dist=hit.distance;}
     if(q.p.target!=='auto'){const s2=surfaces.find(s=>s.key==='scr:'+q.p.target);if(s2){tgt=s2;key=s2.key;}}
-    const a=key?pAcc[k][key]:null;let avg=a&&a.n?a.sum/a.n*(tgt.gain/PI):0;
+    const a=key?pAcc[k][key]:null;let avg=projectorAverage(a,tgt);
     let key2=null;if(hit){const n=hit.n;key2=Math.acos(clamp(Math.abs(n.dot(q.f)),0,1))/D2R;}
     stats.proj[q.p.id]={q,tgt,dist,avg,keystone:key2,hit,cov:tgt&&a?a.n/tgt.N:0};
   });
