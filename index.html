@@ -331,33 +331,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 (() => {
-  // src/core/units.js
-  var FT = 3.28084;
-  var PI = Math.PI;
-  var D2R = PI / 180;
-  var NITS_PER_FL = 3.42626;
-  var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  var luxFromNits = (nits, gain) => nits * PI / (gain || 1);
-  function formatLength(m, units, d = 2) {
-    return m == null || !isFinite(m) ? "—" : `${(units === "ft" ? m * FT : m).toFixed(d)} ${units}`;
-  }
-  function formatBrightness(nits, lux, lumUnit) {
-    if (lumUnit === "lux") return `${Math.round(lux)} lx`;
-    if (lumUnit === "fl") return `${(nits / NITS_PER_FL).toFixed(1)} fL`;
-    return `${nits < 10 ? nits.toFixed(1) : Math.round(nits)} nits`;
-  }
-  var pct = (v) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
-
-  // src/state/live.js
-  var S;
-  function setS(v) {
-    S = v;
-  }
-  var LIB = { projectors: [], lenses: [] };
-  function setLIB(v) {
-    LIB = v;
-  }
-
   // src/core/catalog/lenses.js
   var FAM = {
     /* Christie: shift from each body's lens / throw-ratio (LTR) tables. Christie quotes offset in % of half the image, so values are
@@ -886,6 +859,23 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return best.id;
   }
 
+  // src/core/units.js
+  var FT = 3.28084;
+  var PI = Math.PI;
+  var D2R = PI / 180;
+  var NITS_PER_FL = 3.42626;
+  var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  var luxFromNits = (nits, gain) => nits * PI / (gain || 1);
+  function formatLength(m, units, d = 2) {
+    return m == null || !isFinite(m) ? "—" : `${(units === "ft" ? m * FT : m).toFixed(d)} ${units}`;
+  }
+  function formatBrightness(nits, lux, lumUnit) {
+    if (lumUnit === "lux") return `${Math.round(lux)} lx`;
+    if (lumUnit === "fl") return `${(nits / NITS_PER_FL).toFixed(1)} fL`;
+    return `${nits < 10 ? nits.toFixed(1) : Math.round(nits)} nits`;
+  }
+  var pct = (v) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
+
   // src/core/catalog/shift.js
   function shiftSpec(m, lens) {
     if (!m) return null;
@@ -953,6 +943,587 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     if (Math.abs(h - p.shiftH) < 1e-6) return false;
     p.shiftH = h;
     return true;
+  }
+
+  // src/core/vec3.js
+  var Vec3 = class _Vec3 {
+    constructor(x = 0, y = 0, z = 0) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+    set(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      return this;
+    }
+    clone() {
+      return new _Vec3(this.x, this.y, this.z);
+    }
+    copy(v) {
+      this.x = v.x;
+      this.y = v.y;
+      this.z = v.z;
+      return this;
+    }
+    add(v) {
+      this.x += v.x;
+      this.y += v.y;
+      this.z += v.z;
+      return this;
+    }
+    sub(v) {
+      this.x -= v.x;
+      this.y -= v.y;
+      this.z -= v.z;
+      return this;
+    }
+    multiplyScalar(s) {
+      this.x *= s;
+      this.y *= s;
+      this.z *= s;
+      return this;
+    }
+    divideScalar(s) {
+      return this.multiplyScalar(1 / s);
+    }
+    addScaledVector(v, s) {
+      this.x += v.x * s;
+      this.y += v.y * s;
+      this.z += v.z * s;
+      return this;
+    }
+    negate() {
+      this.x = -this.x;
+      this.y = -this.y;
+      this.z = -this.z;
+      return this;
+    }
+    dot(v) {
+      return this.x * v.x + this.y * v.y + this.z * v.z;
+    }
+    lengthSq() {
+      return this.x * this.x + this.y * this.y + this.z * this.z;
+    }
+    length() {
+      return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    }
+    normalize() {
+      return this.divideScalar(this.length() || 1);
+    }
+    cross(v) {
+      const ax = this.x, ay = this.y, az = this.z, bx = v.x, by = v.y, bz = v.z;
+      this.x = ay * bz - az * by;
+      this.y = az * bx - ax * bz;
+      this.z = ax * by - ay * bx;
+      return this;
+    }
+  };
+  var v3 = (x, y, z) => new Vec3(x, y, z);
+
+  // src/core/keystone.js
+  var KS_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  function solveLin(A, b) {
+    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c] / M[c][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map((r, i) => r[n] / r[i]);
+  }
+  function homog(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = src[i], [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+      b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+      b.push(v);
+    }
+    const h = solveLin(A, b);
+    return h ? [...h, 1] : null;
+  }
+  function rectInQuad(Q, a) {
+    let area = 0;
+    for (let i = 0; i < 4; i++) {
+      const p = Q[i], n = Q[(i + 1) % 4];
+      area += p[0] * n[1] - n[0] * p[1];
+    }
+    const sg = area > 0 ? 1 : -1;
+    const C = Q.map((p, i) => {
+      const n = Q[(i + 1) % 4], ex = n[0] - p[0], ey = n[1] - p[1], mx = -ey * sg, my = ex * sg;
+      return [mx, my, -(Math.abs(mx) / 2 + Math.abs(my) / (2 * a)), mx * p[0] + my * p[1]];
+    });
+    let best = null;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) for (let k = j + 1; k < 4; k++) {
+      const r = solveLin([C[i], C[j], C[k]].map((c) => c.slice(0, 3)), [C[i][3], C[j][3], C[k][3]]);
+      if (!r || !(r[2] > 0)) continue;
+      if (C.every((c) => c[0] * r[0] + c[1] * r[1] + c[2] * r[2] >= c[3] - 1e-7) && (!best || r[2] > best[2])) best = r;
+    }
+    return best;
+  }
+  function ksAngles(q, n) {
+    const nf = Math.abs(n.dot(q.f));
+    return { v: Math.atan2(Math.abs(n.dot(q.u)), nf) / D2R, h: Math.atan2(Math.abs(n.dot(q.r)), nf) / D2R };
+  }
+  function ksSpec(m) {
+    return m.ks || null;
+  }
+  function applyKeystone(q, hit, surf) {
+    q.ks = null;
+    const p = q.p;
+    if (!hit) {
+      q.ks = { state: "nohit" };
+      return;
+    }
+    const Lp = v3(q.L.x, q.L.y, q.L.z), fv = v3(q.f.x, q.f.y, q.f.z), rv = v3(q.r.x, q.r.y, q.r.z), uv = v3(q.u.x, q.u.y, q.u.z);
+    const n = v3(hit.n.x, hit.n.y, hit.n.z);
+    if (n.dot(fv) > 0) n.negate();
+    const need = ksAngles(q, n), sf = surf, spec = ksSpec(q.m);
+    const info = q.ks = { need, spec, surf: sf ? sf.label : "surface", on: !!p.ks, state: "off" };
+    if (!p.ks) return;
+    if (sf && sf.curved) {
+      info.state = "curved";
+      return;
+    }
+    if (spec && spec.m === "none") {
+      info.state = "none";
+      return;
+    }
+    let nr = n.dot(rv), nu = n.dot(uv);
+    const nf = n.dot(fv), lim = (ang, max) => max == null ? ang : Math.min(ang, max);
+    const vMax = spec ? spec.v : null, hMax = spec ? spec.m === "1D" ? 0 : spec.h : null;
+    const av = lim(need.v, vMax), ah = lim(need.h, hMax);
+    info.capped = av < need.v - 0.05 || ah < need.h - 0.05;
+    info.got = { v: av, h: ah };
+    nu = Math.sign(nu) * Math.abs(nf) * Math.tan(av * D2R);
+    nr = Math.sign(nr) * Math.abs(nf) * Math.tan(ah * D2R);
+    const ne = fv.clone().multiplyScalar(nf).addScaledVector(uv, nu).addScaledVector(rv, nr).normalize();
+    let U = v3(0, 1, 0).addScaledVector(ne, -ne.y);
+    if (U.lengthSq() < 0.04) U = uv.clone().addScaledVector(ne, -ne.dot(uv));
+    U.normalize();
+    if (U.dot(uv) < 0) U.negate();
+    const R = U.clone().cross(ne).normalize();
+    if (R.dot(rv) < 0) R.negate();
+    const O = v3(hit.point.x, hit.point.y, hit.point.z), hw = q.Wc / 2, hh = q.Hc / 2, Q = [];
+    for (const [sx, sy] of KS_CORNERS) {
+      const d = fv.clone().addScaledVector(rv, q.cx + sx * hw).addScaledVector(uv, q.cy + sy * hh), den = d.dot(ne);
+      const t = O.clone().sub(Lp).dot(ne) / den;
+      if (!(t > 0)) {
+        info.state = "edge";
+        return;
+      }
+      const P = Lp.clone().addScaledVector(d, t).sub(O);
+      Q.push([P.dot(R), P.dot(U)]);
+    }
+    const r = rectInQuad(Q, q.Wc / q.Hc);
+    if (!r) {
+      info.state = "edge";
+      return;
+    }
+    const [x0, y0, w] = r, h = w * q.Hc / q.Wc;
+    const K = KS_CORNERS.map(([sx, sy]) => {
+      const P = O.clone().addScaledVector(R, x0 + sx * w / 2).addScaledVector(U, y0 + sy * h / 2), d = P.sub(Lp), z = d.dot(fv);
+      return [d.dot(rv) / z - q.cx, d.dot(uv) / z - q.cy];
+    });
+    const H = homog(K, KS_CORNERS.map(([sx, sy]) => [sx * hw, sy * hh]));
+    if (!H) {
+      info.state = "edge";
+      return;
+    }
+    let ka = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = K[i], b = K[(i + 1) % 4];
+      ka += a[0] * b[1] - b[0] * a[1];
+    }
+    info.use = Math.abs(ka) / 2 / (q.Wc * q.Hc);
+    info.state = info.capped ? "capped" : "ok";
+    q.K = K;
+    q.H = H;
+  }
+  function picEdge(q, i, j, t) {
+    if (q.K) {
+      const a2 = q.K[i], b2 = q.K[j];
+      return [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
+    }
+    const a = KS_CORNERS[i], b = KS_CORNERS[j];
+    return [(a[0] + (b[0] - a[0]) * t) * q.Wc / 2, (a[1] + (b[1] - a[1]) * t) * q.Hc / 2];
+  }
+  function ksSpecText(sp) {
+    if (!sp) return "not on file for this model";
+    const tp = sp.tp ? " (third-party source)" : "";
+    if (sp.m === "none") return (/^Needs an option/.test(sp.t || "") ? "no on-board keystone (needs an option or external processor)" : "no keystone correction") + tp;
+    const d = (v) => v == null ? "limit not published" : `±${v}°`, c = (sp.c ? " · corner adjustment" : "") + (sp.a ? " · auto vertical" : "") + tp;
+    if (sp.m === "1D") return `1D: vertical ${d(sp.v)}${c}`;
+    if (sp.m === "2D") return `2D: vertical ${d(sp.v)}, horizontal ${d(sp.h)}${c}`;
+    return `built-in warp / geometry correction${sp.v != null || sp.h != null ? `: vertical ${d(sp.v)}, horizontal ${d(sp.h)}` : ", no published angle limit"}${c}`;
+  }
+
+  // src/core/occlusion.js
+  function buildCapsules(people, { PT: PT2, personH: personH2, personBase: personBase2 }) {
+    return people.map((h, i) => {
+      const t = PT2[h.type] || PT2.standing;
+      const H = personH2(h), r = t.r, g = personBase2(h);
+      const yw = (h.yaw || 0) * D2R, c = Math.cos(yw), s = Math.sin(yw);
+      const W = (lx, ly, lz) => [h.x + lx * c + lz * s, g + ly, h.z - lx * s + lz * c];
+      const parts = [[[h.x, g + r, h.z], [h.x, g + Math.max(H - r, r + 0.01), h.z], r]];
+      (t.props || []).forEach((p) => parts.push([W(p[0], p[1], p[2]), W(p[3], p[4], p[5]), p[6]]));
+      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
+      const P = parts.map(([a, b, rr]) => {
+        mnx = Math.min(mnx, a[0] - rr, b[0] - rr);
+        mxx = Math.max(mxx, a[0] + rr, b[0] + rr);
+        mny = Math.min(mny, a[1] - rr, b[1] - rr);
+        mxy = Math.max(mxy, a[1] + rr, b[1] + rr);
+        mnz = Math.min(mnz, a[2] - rr, b[2] - rr);
+        mxz = Math.max(mxz, a[2] + rr, b[2] + rr);
+        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+        const e = Math.max(ex * ex + ey * ey + ez * ez, 1e-6);
+        return { ax: a[0], ay: a[1], az: a[2], ex, ey, ez, e, r2: rr * rr };
+      });
+      return { i, parts: P, box: [mnx, mny, mnz, mxx, mxy, mxz] };
+    });
+  }
+  function blockedByQuads(quads2, Lx, Ly, Lz, dx, dy, dz, owner) {
+    for (let i = 0; i < quads2.length; i++) {
+      const q = quads2[i];
+      if (q.owner === owner) continue;
+      const den = q.nx * dx + q.ny * dy + q.nz * dz;
+      if (den > -1e-12 && den < 1e-12) continue;
+      const t = (q.nx * (q.ox - Lx) + q.ny * (q.oy - Ly) + q.nz * (q.oz - Lz)) / den;
+      if (t <= 1e-4 || t >= 0.999) continue;
+      const wx = Lx + t * dx - q.ox, wy = Ly + t * dy - q.oy, wz = Lz + t * dz - q.oz;
+      const u = (wx * q.ax + wy * q.ay + wz * q.az) / q.aa;
+      if (u < 0 || u > 1) continue;
+      const v = (wx * q.bx + wy * q.by + wz * q.bz) / q.bb;
+      if (v < 0 || v > 1) continue;
+      return true;
+    }
+    return false;
+  }
+  function segSeg(Lx, Ly, Lz, dx, dy, dz, c) {
+    const rx = Lx - c.ax, ry = Ly - c.ay, rz = Lz - c.az;
+    const a = dx * dx + dy * dy + dz * dz, e = c.e, f = c.ex * rx + c.ey * ry + c.ez * rz, cc = dx * rx + dy * ry + dz * rz, b = dx * c.ex + dy * c.ey + dz * c.ez;
+    const den = a * e - b * b;
+    let s = den > 1e-12 ? clamp((b * f - cc * e) / den, 0, 1) : 0;
+    let t = (b * s + f) / e;
+    if (t < 0) {
+      t = 0;
+      s = clamp(-cc / a, 0, 1);
+    } else if (t > 1) {
+      t = 1;
+      s = clamp((b - cc) / a, 0, 1);
+    }
+    if (s > 0.995) return false;
+    const px = Lx + dx * s - (c.ax + c.ex * t), py = Ly + dy * s - (c.ay + c.ey * t), pz = Lz + dz * s - (c.az + c.ez * t);
+    return px * px + py * py + pz * pz < c.r2;
+  }
+  function segBox(Lx, Ly, Lz, dx, dy, dz, b) {
+    let t0 = 0, t1 = 1;
+    const o = [Lx, Ly, Lz], d = [dx, dy, dz];
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(d[k]) < 1e-12) {
+        if (o[k] < b[k] || o[k] > b[k + 3]) return false;
+      } else {
+        let ta = (b[k] - o[k]) / d[k], tb = (b[k + 3] - o[k]) / d[k];
+        if (ta > tb) {
+          const x = ta;
+          ta = tb;
+          tb = x;
+        }
+        t0 = Math.max(t0, ta);
+        t1 = Math.min(t1, tb);
+        if (t0 > t1) return false;
+      }
+    }
+    return true;
+  }
+  function segCap(Lx, Ly, Lz, dx, dy, dz, c) {
+    if (!segBox(Lx, Ly, Lz, dx, dy, dz, c.box)) return false;
+    for (const p of c.parts) if (segSeg(Lx, Ly, Lz, dx, dy, dz, p)) return true;
+    return false;
+  }
+
+  // src/core/light.js
+  function illuminate(surfaces2, PJ2, occ, opts, onSurfaceDone) {
+    const { quads: quads2, caps, bvhTrace: bvhTrace2 } = occ, { target, peopleCount, slotOf, contentView } = opts;
+    const nP = PJ2.length;
+    const pAcc = PJ2.map(() => ({}));
+    const shadowBy = {};
+    for (const sf of surfaces2) {
+      const P = sf.P, Nn = sf.N3, E = sf.E, cnt = sf.cnt, src = sf.src, sh = sf.sh;
+      const isScr = sf.kind === "screen";
+      if (contentView) {
+        if (!sf.W0) {
+          sf.W0 = new Float32Array(sf.N * 4);
+          sf.W1 = new Float32Array(sf.N * 4);
+        } else {
+          sf.W0.fill(0);
+          sf.W1.fill(0);
+        }
+      }
+      const wg = sf.gain / PI / Math.max(1, target);
+      const acc = PJ2.map(() => ({ sum: 0, n: 0 }));
+      const shp = isScr ? shadowBy[sf.key] = new Uint32Array(peopleCount) : null;
+      for (let i = 0; i < sf.N; i++) {
+        const px = P[i * 3], py = P[i * 3 + 1], pz = P[i * 3 + 2], nx = Nn[i * 3], ny = Nn[i * 3 + 1], nz = Nn[i * 3 + 2];
+        let e = 0, c = 0, best = -1, bestE = 0, s = 0;
+        for (let k = 0; k < nP; k++) {
+          const q = PJ2[k];
+          if (!q.on) continue;
+          const dx = px - q.L.x, dy = py - q.L.y, dz = pz - q.L.z;
+          const z = dx * q.f.x + dy * q.f.y + dz * q.f.z;
+          if (z < 1e-3) continue;
+          const xn = (dx * q.r.x + dy * q.r.y + dz * q.r.z) / z - q.cx, yn = (dx * q.u.x + dy * q.u.y + dz * q.u.z) / z - q.cy;
+          const hw = q.Wc / 2, hh = q.Hc / 2;
+          let out = xn < -hw || xn > hw || yn < -hh || yn > hh;
+          const sl = slotOf[k];
+          if (q.H && !out) {
+            const H = q.H, w = H[6] * xn + H[7] * yn + H[8], X = (H[0] * xn + H[1] * yn + H[2]) / w, Y = (H[3] * xn + H[4] * yn + H[5]) / w;
+            out = !(w > 0) || X < -hw || X > hw || Y < -hh || Y > hh;
+          }
+          if (out && (sl < 0 || Math.abs(xn) > hw * 1.25 || Math.abs(yn) > hh * 1.25)) continue;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          let ci = -(dx * nx + dy * ny + dz * nz) / dist;
+          if (ci <= 0) {
+            if (sf.rear) ci = -ci;
+            else continue;
+          }
+          if (quads2.length && blockedByQuads(quads2, q.L.x, q.L.y, q.L.z, dx, dy, dz, sf.owner)) continue;
+          if (bvhTrace2 && bvhTrace2(q.L.x, q.L.y, q.L.z, dx, dy, dz, 1e-3, 1 - 0.02 / dist, true)) continue;
+          let hit = -1;
+          for (let j = 0; j < caps.length; j++) {
+            if (segCap(q.L.x, q.L.y, q.L.z, dx, dy, dz, caps[j])) {
+              hit = j;
+              break;
+            }
+          }
+          if (hit >= 0) {
+            if (!out) {
+              s = 1;
+              if (shp) shp[hit]++;
+            }
+            continue;
+          }
+          const ca = z / dist;
+          const rr = 0.5 * (xn / hw) * (xn / hw) + 0.5 * (yn / hh) * (yn / hh);
+          const vig = (1 - (1 - q.un) * rr) * q.vn;
+          const ek = q.sigma * ci / (ca * z * z) * vig;
+          if (sl >= 0) (sl < 4 ? sf.W0 : sf.W1)[i * 4 + (sl & 3)] = ek * wg;
+          if (out) continue;
+          e += ek;
+          c++;
+          if (ek > bestE) {
+            bestE = ek;
+            best = k;
+          }
+          acc[k].sum += ek;
+          acc[k].n++;
+        }
+        E[i] = e;
+        cnt[i] = c;
+        src[i] = best;
+        sh[i] = s;
+      }
+      PJ2.forEach((q, k) => {
+        pAcc[k][sf.key] = acc[k];
+      });
+      if (onSurfaceDone) onSurfaceDone(sf);
+    }
+    return { pAcc, shadowBy };
+  }
+  function screenStats(sf, amb, shadowBy) {
+    let cov = 0, sum = 0, mn = Infinity, mx = 0, ov = 0, shd = 0;
+    const g = sf.gain / PI;
+    for (let i = 0; i < sf.N; i++) {
+      if (sf.cnt[i] > 0) {
+        cov++;
+        const Lv = sf.E[i] * g;
+        sum += Lv;
+        if (Lv < mn) mn = Lv;
+        if (Lv > mx) mx = Lv;
+        if (sf.cnt[i] > 1) ov++;
+      }
+      if (sf.sh[i]) shd++;
+    }
+    const avg = cov ? sum / cov : 0;
+    const Lamb = amb * g;
+    return { sf, cov: cov / sf.N, avg, mn: cov ? mn : 0, mx, ov: cov ? ov / sf.N : 0, shd: shd / sf.N, contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity, shadowBy };
+  }
+  function projectorAverage(a, tgt) {
+    return a && a.n ? a.sum / a.n * (tgt.gain / PI) : 0;
+  }
+
+  // src/core/optics.js
+  function projectorOptics(p, k, ctx) {
+    const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
+    const tr = a + (b - a) * clamp(p.zoom, 0, 1);
+    const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
+    const ca = ctx.contentAspect || asp;
+    let Wc, Hc;
+    if (ca >= asp) {
+      Wc = W1;
+      Hc = W1 / ca;
+    } else {
+      Hc = H1;
+      Wc = H1 * ca;
+    }
+    const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
+    const L = ctx.L, B = ctx.basis;
+    const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
+    const un = ctx.uniformity / 100;
+    return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
+  }
+
+  // src/core/stats.js
+  function contentWidthPx(q) {
+    const ca = q.Wc / q.Hc;
+    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
+  }
+  function kitName(q) {
+    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
+  }
+  function planMetrics(plan, stats2, ws) {
+    const kit = {};
+    let lm = 0, pix = null, cost = 0, costN = 0;
+    plan.projectors.forEach((p) => {
+      if (p.cost != null) {
+        cost += +p.cost;
+        costN++;
+      }
+      const st = stats2.proj[p.id];
+      if (!st || !st.q.on) return;
+      const q = st.q;
+      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
+      lm += q.lm;
+      if (st.dist && st.tgt) {
+        const sz = q.Wc * st.dist / contentWidthPx(q);
+        pix = Math.max(pix || 0, sz);
+      }
+    });
+    plan.screens.forEach((x) => {
+      if (x.cost != null) {
+        cost += +x.cost;
+        costN++;
+      }
+    });
+    const scr = plan.screens.map((x) => ({ x, st: stats2.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
+    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null;
+    return {
+      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
+      lm,
+      pix,
+      target: plan.target,
+      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
+      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
+      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
+      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
+      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
+      bad: ws.filter((w) => w.lvl === "bad").length,
+      warn: ws.filter((w) => w.lvl === "warn").length,
+      cost: costN ? cost : null
+    };
+  }
+
+  // src/core/suggest.js
+  var SUG_TOL = 0.01;
+  function reaches(r, need) {
+    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
+  }
+  function throwNeeded(m, contentAspect, chordW, chordH, dist) {
+    const asp = m.rw / m.rh, ca = contentAspect || asp;
+    const kw = ca >= asp ? 1 : ca / asp, kh = ca >= asp ? 1 / ca : 1 / asp;
+    return dist / Math.max(chordW / kw, chordH / kh);
+  }
+  function lumensNeeded(target, chordW, chordH, gain, derate, m, contentAspect) {
+    const asp = m.rw / m.rh, ca = contentAspect || asp, frac = ca >= asp ? asp / ca : ca / asp;
+    return target * PI * chordW * chordH / (gain || 1) / (derate / 100) / frac;
+  }
+  function lensFit({ m, own, need, dist, models, needForBody, lensesForBody, rangeFor }) {
+    const fits = own.filter((o) => reaches(o.r, need));
+    if (fits.length) return { fits, near: null, k: dist / need, alt: [] };
+    const k = dist / need;
+    let near = null, nd = Infinity;
+    for (const o of own) {
+      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
+      if (g < nd) {
+        nd = g;
+        near = o;
+      }
+    }
+    const lm0 = +m.lm || 1;
+    const alt = [];
+    for (const [lo, hi] of [[0.7, 1.45], [0.5, 2]]) {
+      alt.length = 0;
+      for (const c of models) {
+        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
+        const nc = needForBody(c);
+        let best = null, bs = Infinity;
+        for (const l of lensesForBody(c)) {
+          if (l.custom || l.user) continue;
+          const r = rangeFor(l, c);
+          if (!reaches(r, nc)) continue;
+          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
+          if (sc < bs) {
+            bs = sc;
+            best = { l, r };
+          }
+        }
+        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
+      }
+      if (alt.length >= 3) break;
+    }
+    alt.sort((a, b) => a.d - b.d);
+    return { fits, near, k, alt };
+  }
+  function pickWithAlternatives(list) {
+    if (!list.length) return [];
+    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!seen.has(c.m.mfr)) {
+        res.push(c);
+        seen.add(c.m.mfr);
+      }
+    }
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
+    }
+    return res;
+  }
+
+  // src/state/live.js
+  var S;
+  function setS(v) {
+    S = v;
+  }
+  var LIB = { projectors: [], lenses: [] };
+  function setLIB(v) {
+    LIB = v;
+  }
+  var camera;
+  function setCamera(v) {
+    return camera = v;
+  }
+  var surfaces = [];
+  function setSurfaces(v) {
+    return surfaces = v;
+  }
+  var pickables = [];
+  function setPickables(v) {
+    return pickables = v;
+  }
+  var quads = [];
+  function setQuads(v) {
+    return quads = v;
   }
 
   // src/state/bound.js
@@ -1231,573 +1802,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     }
   }
 
-  // src/core/optics.js
-  function projectorOptics(p, k, ctx) {
-    const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
-    const tr = a + (b - a) * clamp(p.zoom, 0, 1);
-    const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
-    const ca = ctx.contentAspect || asp;
-    let Wc, Hc;
-    if (ca >= asp) {
-      Wc = W1;
-      Hc = W1 / ca;
-    } else {
-      Hc = H1;
-      Wc = H1 * ca;
-    }
-    const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
-    const L = ctx.L, B = ctx.basis;
-    const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
-    const un = ctx.uniformity / 100;
-    return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
-  }
-
-  // src/core/occlusion.js
-  function buildCapsules(people, { PT: PT2, personH: personH2, personBase: personBase2 }) {
-    return people.map((h, i) => {
-      const t = PT2[h.type] || PT2.standing;
-      const H = personH2(h), r = t.r, g = personBase2(h);
-      const yw = (h.yaw || 0) * D2R, c = Math.cos(yw), s = Math.sin(yw);
-      const W = (lx, ly, lz) => [h.x + lx * c + lz * s, g + ly, h.z - lx * s + lz * c];
-      const parts = [[[h.x, g + r, h.z], [h.x, g + Math.max(H - r, r + 0.01), h.z], r]];
-      (t.props || []).forEach((p) => parts.push([W(p[0], p[1], p[2]), W(p[3], p[4], p[5]), p[6]]));
-      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
-      const P = parts.map(([a, b, rr]) => {
-        mnx = Math.min(mnx, a[0] - rr, b[0] - rr);
-        mxx = Math.max(mxx, a[0] + rr, b[0] + rr);
-        mny = Math.min(mny, a[1] - rr, b[1] - rr);
-        mxy = Math.max(mxy, a[1] + rr, b[1] + rr);
-        mnz = Math.min(mnz, a[2] - rr, b[2] - rr);
-        mxz = Math.max(mxz, a[2] + rr, b[2] + rr);
-        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
-        const e = Math.max(ex * ex + ey * ey + ez * ez, 1e-6);
-        return { ax: a[0], ay: a[1], az: a[2], ex, ey, ez, e, r2: rr * rr };
-      });
-      return { i, parts: P, box: [mnx, mny, mnz, mxx, mxy, mxz] };
-    });
-  }
-  function blockedByQuads(quads2, Lx, Ly, Lz, dx, dy, dz, owner) {
-    for (let i = 0; i < quads2.length; i++) {
-      const q = quads2[i];
-      if (q.owner === owner) continue;
-      const den = q.nx * dx + q.ny * dy + q.nz * dz;
-      if (den > -1e-12 && den < 1e-12) continue;
-      const t = (q.nx * (q.ox - Lx) + q.ny * (q.oy - Ly) + q.nz * (q.oz - Lz)) / den;
-      if (t <= 1e-4 || t >= 0.999) continue;
-      const wx = Lx + t * dx - q.ox, wy = Ly + t * dy - q.oy, wz = Lz + t * dz - q.oz;
-      const u = (wx * q.ax + wy * q.ay + wz * q.az) / q.aa;
-      if (u < 0 || u > 1) continue;
-      const v = (wx * q.bx + wy * q.by + wz * q.bz) / q.bb;
-      if (v < 0 || v > 1) continue;
-      return true;
-    }
-    return false;
-  }
-  function segSeg(Lx, Ly, Lz, dx, dy, dz, c) {
-    const rx = Lx - c.ax, ry = Ly - c.ay, rz = Lz - c.az;
-    const a = dx * dx + dy * dy + dz * dz, e = c.e, f = c.ex * rx + c.ey * ry + c.ez * rz, cc = dx * rx + dy * ry + dz * rz, b = dx * c.ex + dy * c.ey + dz * c.ez;
-    const den = a * e - b * b;
-    let s = den > 1e-12 ? clamp((b * f - cc * e) / den, 0, 1) : 0;
-    let t = (b * s + f) / e;
-    if (t < 0) {
-      t = 0;
-      s = clamp(-cc / a, 0, 1);
-    } else if (t > 1) {
-      t = 1;
-      s = clamp((b - cc) / a, 0, 1);
-    }
-    if (s > 0.995) return false;
-    const px = Lx + dx * s - (c.ax + c.ex * t), py = Ly + dy * s - (c.ay + c.ey * t), pz = Lz + dz * s - (c.az + c.ez * t);
-    return px * px + py * py + pz * pz < c.r2;
-  }
-  function segBox(Lx, Ly, Lz, dx, dy, dz, b) {
-    let t0 = 0, t1 = 1;
-    const o = [Lx, Ly, Lz], d = [dx, dy, dz];
-    for (let k = 0; k < 3; k++) {
-      if (Math.abs(d[k]) < 1e-12) {
-        if (o[k] < b[k] || o[k] > b[k + 3]) return false;
-      } else {
-        let ta = (b[k] - o[k]) / d[k], tb = (b[k + 3] - o[k]) / d[k];
-        if (ta > tb) {
-          const x = ta;
-          ta = tb;
-          tb = x;
-        }
-        t0 = Math.max(t0, ta);
-        t1 = Math.min(t1, tb);
-        if (t0 > t1) return false;
-      }
-    }
-    return true;
-  }
-  function segCap(Lx, Ly, Lz, dx, dy, dz, c) {
-    if (!segBox(Lx, Ly, Lz, dx, dy, dz, c.box)) return false;
-    for (const p of c.parts) if (segSeg(Lx, Ly, Lz, dx, dy, dz, p)) return true;
-    return false;
-  }
-
-  // src/core/light.js
-  function illuminate(surfaces2, PJ2, occ, opts, onSurfaceDone) {
-    const { quads: quads2, caps, bvhTrace: bvhTrace2 } = occ, { target, peopleCount, slotOf, contentView } = opts;
-    const nP = PJ2.length;
-    const pAcc = PJ2.map(() => ({}));
-    const shadowBy = {};
-    for (const sf of surfaces2) {
-      const P = sf.P, Nn = sf.N3, E = sf.E, cnt = sf.cnt, src = sf.src, sh = sf.sh;
-      const isScr = sf.kind === "screen";
-      if (contentView) {
-        if (!sf.W0) {
-          sf.W0 = new Float32Array(sf.N * 4);
-          sf.W1 = new Float32Array(sf.N * 4);
-        } else {
-          sf.W0.fill(0);
-          sf.W1.fill(0);
-        }
-      }
-      const wg = sf.gain / PI / Math.max(1, target);
-      const acc = PJ2.map(() => ({ sum: 0, n: 0 }));
-      const shp = isScr ? shadowBy[sf.key] = new Uint32Array(peopleCount) : null;
-      for (let i = 0; i < sf.N; i++) {
-        const px = P[i * 3], py = P[i * 3 + 1], pz = P[i * 3 + 2], nx = Nn[i * 3], ny = Nn[i * 3 + 1], nz = Nn[i * 3 + 2];
-        let e = 0, c = 0, best = -1, bestE = 0, s = 0;
-        for (let k = 0; k < nP; k++) {
-          const q = PJ2[k];
-          if (!q.on) continue;
-          const dx = px - q.L.x, dy = py - q.L.y, dz = pz - q.L.z;
-          const z = dx * q.f.x + dy * q.f.y + dz * q.f.z;
-          if (z < 1e-3) continue;
-          const xn = (dx * q.r.x + dy * q.r.y + dz * q.r.z) / z - q.cx, yn = (dx * q.u.x + dy * q.u.y + dz * q.u.z) / z - q.cy;
-          const hw = q.Wc / 2, hh = q.Hc / 2;
-          let out = xn < -hw || xn > hw || yn < -hh || yn > hh;
-          const sl = slotOf[k];
-          if (q.H && !out) {
-            const H = q.H, w = H[6] * xn + H[7] * yn + H[8], X = (H[0] * xn + H[1] * yn + H[2]) / w, Y = (H[3] * xn + H[4] * yn + H[5]) / w;
-            out = !(w > 0) || X < -hw || X > hw || Y < -hh || Y > hh;
-          }
-          if (out && (sl < 0 || Math.abs(xn) > hw * 1.25 || Math.abs(yn) > hh * 1.25)) continue;
-          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          let ci = -(dx * nx + dy * ny + dz * nz) / dist;
-          if (ci <= 0) {
-            if (sf.rear) ci = -ci;
-            else continue;
-          }
-          if (quads2.length && blockedByQuads(quads2, q.L.x, q.L.y, q.L.z, dx, dy, dz, sf.owner)) continue;
-          if (bvhTrace2 && bvhTrace2(q.L.x, q.L.y, q.L.z, dx, dy, dz, 1e-3, 1 - 0.02 / dist, true)) continue;
-          let hit = -1;
-          for (let j = 0; j < caps.length; j++) {
-            if (segCap(q.L.x, q.L.y, q.L.z, dx, dy, dz, caps[j])) {
-              hit = j;
-              break;
-            }
-          }
-          if (hit >= 0) {
-            if (!out) {
-              s = 1;
-              if (shp) shp[hit]++;
-            }
-            continue;
-          }
-          const ca = z / dist;
-          const rr = 0.5 * (xn / hw) * (xn / hw) + 0.5 * (yn / hh) * (yn / hh);
-          const vig = (1 - (1 - q.un) * rr) * q.vn;
-          const ek = q.sigma * ci / (ca * z * z) * vig;
-          if (sl >= 0) (sl < 4 ? sf.W0 : sf.W1)[i * 4 + (sl & 3)] = ek * wg;
-          if (out) continue;
-          e += ek;
-          c++;
-          if (ek > bestE) {
-            bestE = ek;
-            best = k;
-          }
-          acc[k].sum += ek;
-          acc[k].n++;
-        }
-        E[i] = e;
-        cnt[i] = c;
-        src[i] = best;
-        sh[i] = s;
-      }
-      PJ2.forEach((q, k) => {
-        pAcc[k][sf.key] = acc[k];
-      });
-      if (onSurfaceDone) onSurfaceDone(sf);
-    }
-    return { pAcc, shadowBy };
-  }
-  function screenStats(sf, amb, shadowBy) {
-    let cov = 0, sum = 0, mn = Infinity, mx = 0, ov = 0, shd = 0;
-    const g = sf.gain / PI;
-    for (let i = 0; i < sf.N; i++) {
-      if (sf.cnt[i] > 0) {
-        cov++;
-        const Lv = sf.E[i] * g;
-        sum += Lv;
-        if (Lv < mn) mn = Lv;
-        if (Lv > mx) mx = Lv;
-        if (sf.cnt[i] > 1) ov++;
-      }
-      if (sf.sh[i]) shd++;
-    }
-    const avg = cov ? sum / cov : 0;
-    const Lamb = amb * g;
-    return { sf, cov: cov / sf.N, avg, mn: cov ? mn : 0, mx, ov: cov ? ov / sf.N : 0, shd: shd / sf.N, contrast: Lamb > 0 ? (avg + Lamb) / Lamb : Infinity, shadowBy };
-  }
-  function projectorAverage(a, tgt) {
-    return a && a.n ? a.sum / a.n * (tgt.gain / PI) : 0;
-  }
-
-  // src/core/suggest.js
-  var SUG_TOL = 0.01;
-  function reaches(r, need) {
-    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
-  }
-  function throwNeeded(m, contentAspect, chordW, chordH, dist) {
-    const asp = m.rw / m.rh, ca = contentAspect || asp;
-    const kw = ca >= asp ? 1 : ca / asp, kh = ca >= asp ? 1 / ca : 1 / asp;
-    return dist / Math.max(chordW / kw, chordH / kh);
-  }
-  function lumensNeeded(target, chordW, chordH, gain, derate, m, contentAspect) {
-    const asp = m.rw / m.rh, ca = contentAspect || asp, frac = ca >= asp ? asp / ca : ca / asp;
-    return target * PI * chordW * chordH / (gain || 1) / (derate / 100) / frac;
-  }
-  function lensFit({ m, own, need, dist, models, needForBody, lensesForBody, rangeFor }) {
-    const fits = own.filter((o) => reaches(o.r, need));
-    if (fits.length) return { fits, near: null, k: dist / need, alt: [] };
-    const k = dist / need;
-    let near = null, nd = Infinity;
-    for (const o of own) {
-      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
-      if (g < nd) {
-        nd = g;
-        near = o;
-      }
-    }
-    const lm0 = +m.lm || 1;
-    const alt = [];
-    for (const [lo, hi] of [[0.7, 1.45], [0.5, 2]]) {
-      alt.length = 0;
-      for (const c of models) {
-        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
-        const nc = needForBody(c);
-        let best = null, bs = Infinity;
-        for (const l of lensesForBody(c)) {
-          if (l.custom || l.user) continue;
-          const r = rangeFor(l, c);
-          if (!reaches(r, nc)) continue;
-          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
-          if (sc < bs) {
-            bs = sc;
-            best = { l, r };
-          }
-        }
-        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
-      }
-      if (alt.length >= 3) break;
-    }
-    alt.sort((a, b) => a.d - b.d);
-    return { fits, near, k, alt };
-  }
-  function pickWithAlternatives(list) {
-    if (!list.length) return [];
-    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!seen.has(c.m.mfr)) {
-        res.push(c);
-        seen.add(c.m.mfr);
-      }
-    }
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
-    }
-    return res;
-  }
-
-  // src/core/stats.js
-  function contentWidthPx(q) {
-    const ca = q.Wc / q.Hc;
-    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
-  }
-  function kitName(q) {
-    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
-  }
-  function planMetrics(plan, stats2, ws) {
-    const kit = {};
-    let lm = 0, pix = null, cost = 0, costN = 0;
-    plan.projectors.forEach((p) => {
-      if (p.cost != null) {
-        cost += +p.cost;
-        costN++;
-      }
-      const st = stats2.proj[p.id];
-      if (!st || !st.q.on) return;
-      const q = st.q;
-      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
-      lm += q.lm;
-      if (st.dist && st.tgt) {
-        const sz = q.Wc * st.dist / contentWidthPx(q);
-        pix = Math.max(pix || 0, sz);
-      }
-    });
-    plan.screens.forEach((x) => {
-      if (x.cost != null) {
-        cost += +x.cost;
-        costN++;
-      }
-    });
-    const scr = plan.screens.map((x) => ({ x, st: stats2.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
-    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null;
-    return {
-      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
-      lm,
-      pix,
-      target: plan.target,
-      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
-      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
-      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
-      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
-      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
-      bad: ws.filter((w) => w.lvl === "bad").length,
-      warn: ws.filter((w) => w.lvl === "warn").length,
-      cost: costN ? cost : null
-    };
-  }
-
-  // src/core/vec3.js
-  var Vec3 = class _Vec3 {
-    constructor(x = 0, y = 0, z = 0) {
-      this.x = x;
-      this.y = y;
-      this.z = z;
-    }
-    set(x, y, z) {
-      this.x = x;
-      this.y = y;
-      this.z = z;
-      return this;
-    }
-    clone() {
-      return new _Vec3(this.x, this.y, this.z);
-    }
-    copy(v) {
-      this.x = v.x;
-      this.y = v.y;
-      this.z = v.z;
-      return this;
-    }
-    add(v) {
-      this.x += v.x;
-      this.y += v.y;
-      this.z += v.z;
-      return this;
-    }
-    sub(v) {
-      this.x -= v.x;
-      this.y -= v.y;
-      this.z -= v.z;
-      return this;
-    }
-    multiplyScalar(s) {
-      this.x *= s;
-      this.y *= s;
-      this.z *= s;
-      return this;
-    }
-    divideScalar(s) {
-      return this.multiplyScalar(1 / s);
-    }
-    addScaledVector(v, s) {
-      this.x += v.x * s;
-      this.y += v.y * s;
-      this.z += v.z * s;
-      return this;
-    }
-    negate() {
-      this.x = -this.x;
-      this.y = -this.y;
-      this.z = -this.z;
-      return this;
-    }
-    dot(v) {
-      return this.x * v.x + this.y * v.y + this.z * v.z;
-    }
-    lengthSq() {
-      return this.x * this.x + this.y * this.y + this.z * this.z;
-    }
-    length() {
-      return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
-    }
-    normalize() {
-      return this.divideScalar(this.length() || 1);
-    }
-    cross(v) {
-      const ax = this.x, ay = this.y, az = this.z, bx = v.x, by = v.y, bz = v.z;
-      this.x = ay * bz - az * by;
-      this.y = az * bx - ax * bz;
-      this.z = ax * by - ay * bx;
-      return this;
-    }
-  };
-  var v3 = (x, y, z) => new Vec3(x, y, z);
-
-  // src/core/keystone.js
-  var KS_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  function solveLin(A, b) {
-    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
-    for (let c = 0; c < n; c++) {
-      let p = c;
-      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-      if (Math.abs(M[p][c]) < 1e-12) return null;
-      [M[c], M[p]] = [M[p], M[c]];
-      for (let r = 0; r < n; r++) {
-        if (r === c) continue;
-        const f = M[r][c] / M[c][c];
-        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
-      }
-    }
-    return M.map((r, i) => r[n] / r[i]);
-  }
-  function homog(src, dst) {
-    const A = [], b = [];
-    for (let i = 0; i < 4; i++) {
-      const [x, y] = src[i], [u, v] = dst[i];
-      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
-      b.push(u);
-      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
-      b.push(v);
-    }
-    const h = solveLin(A, b);
-    return h ? [...h, 1] : null;
-  }
-  function rectInQuad(Q, a) {
-    let area = 0;
-    for (let i = 0; i < 4; i++) {
-      const p = Q[i], n = Q[(i + 1) % 4];
-      area += p[0] * n[1] - n[0] * p[1];
-    }
-    const sg = area > 0 ? 1 : -1;
-    const C = Q.map((p, i) => {
-      const n = Q[(i + 1) % 4], ex = n[0] - p[0], ey = n[1] - p[1], mx = -ey * sg, my = ex * sg;
-      return [mx, my, -(Math.abs(mx) / 2 + Math.abs(my) / (2 * a)), mx * p[0] + my * p[1]];
-    });
-    let best = null;
-    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) for (let k = j + 1; k < 4; k++) {
-      const r = solveLin([C[i], C[j], C[k]].map((c) => c.slice(0, 3)), [C[i][3], C[j][3], C[k][3]]);
-      if (!r || !(r[2] > 0)) continue;
-      if (C.every((c) => c[0] * r[0] + c[1] * r[1] + c[2] * r[2] >= c[3] - 1e-7) && (!best || r[2] > best[2])) best = r;
-    }
-    return best;
-  }
-  function ksAngles(q, n) {
-    const nf = Math.abs(n.dot(q.f));
-    return { v: Math.atan2(Math.abs(n.dot(q.u)), nf) / D2R, h: Math.atan2(Math.abs(n.dot(q.r)), nf) / D2R };
-  }
-  function ksSpec(m) {
-    return m.ks || null;
-  }
-  function applyKeystone(q, hit, surf) {
-    q.ks = null;
-    const p = q.p;
-    if (!hit) {
-      q.ks = { state: "nohit" };
-      return;
-    }
-    const Lp = v3(q.L.x, q.L.y, q.L.z), fv = v3(q.f.x, q.f.y, q.f.z), rv = v3(q.r.x, q.r.y, q.r.z), uv = v3(q.u.x, q.u.y, q.u.z);
-    const n = v3(hit.n.x, hit.n.y, hit.n.z);
-    if (n.dot(fv) > 0) n.negate();
-    const need = ksAngles(q, n), sf = surf, spec = ksSpec(q.m);
-    const info = q.ks = { need, spec, surf: sf ? sf.label : "surface", on: !!p.ks, state: "off" };
-    if (!p.ks) return;
-    if (sf && sf.curved) {
-      info.state = "curved";
-      return;
-    }
-    if (spec && spec.m === "none") {
-      info.state = "none";
-      return;
-    }
-    let nr = n.dot(rv), nu = n.dot(uv);
-    const nf = n.dot(fv), lim = (ang, max) => max == null ? ang : Math.min(ang, max);
-    const vMax = spec ? spec.v : null, hMax = spec ? spec.m === "1D" ? 0 : spec.h : null;
-    const av = lim(need.v, vMax), ah = lim(need.h, hMax);
-    info.capped = av < need.v - 0.05 || ah < need.h - 0.05;
-    info.got = { v: av, h: ah };
-    nu = Math.sign(nu) * Math.abs(nf) * Math.tan(av * D2R);
-    nr = Math.sign(nr) * Math.abs(nf) * Math.tan(ah * D2R);
-    const ne = fv.clone().multiplyScalar(nf).addScaledVector(uv, nu).addScaledVector(rv, nr).normalize();
-    let U = v3(0, 1, 0).addScaledVector(ne, -ne.y);
-    if (U.lengthSq() < 0.04) U = uv.clone().addScaledVector(ne, -ne.dot(uv));
-    U.normalize();
-    if (U.dot(uv) < 0) U.negate();
-    const R = U.clone().cross(ne).normalize();
-    if (R.dot(rv) < 0) R.negate();
-    const O = v3(hit.point.x, hit.point.y, hit.point.z), hw = q.Wc / 2, hh = q.Hc / 2, Q = [];
-    for (const [sx, sy] of KS_CORNERS) {
-      const d = fv.clone().addScaledVector(rv, q.cx + sx * hw).addScaledVector(uv, q.cy + sy * hh), den = d.dot(ne);
-      const t = O.clone().sub(Lp).dot(ne) / den;
-      if (!(t > 0)) {
-        info.state = "edge";
-        return;
-      }
-      const P = Lp.clone().addScaledVector(d, t).sub(O);
-      Q.push([P.dot(R), P.dot(U)]);
-    }
-    const r = rectInQuad(Q, q.Wc / q.Hc);
-    if (!r) {
-      info.state = "edge";
-      return;
-    }
-    const [x0, y0, w] = r, h = w * q.Hc / q.Wc;
-    const K = KS_CORNERS.map(([sx, sy]) => {
-      const P = O.clone().addScaledVector(R, x0 + sx * w / 2).addScaledVector(U, y0 + sy * h / 2), d = P.sub(Lp), z = d.dot(fv);
-      return [d.dot(rv) / z - q.cx, d.dot(uv) / z - q.cy];
-    });
-    const H = homog(K, KS_CORNERS.map(([sx, sy]) => [sx * hw, sy * hh]));
-    if (!H) {
-      info.state = "edge";
-      return;
-    }
-    let ka = 0;
-    for (let i = 0; i < 4; i++) {
-      const a = K[i], b = K[(i + 1) % 4];
-      ka += a[0] * b[1] - b[0] * a[1];
-    }
-    info.use = Math.abs(ka) / 2 / (q.Wc * q.Hc);
-    info.state = info.capped ? "capped" : "ok";
-    q.K = K;
-    q.H = H;
-  }
-  function picEdge(q, i, j, t) {
-    if (q.K) {
-      const a2 = q.K[i], b2 = q.K[j];
-      return [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
-    }
-    const a = KS_CORNERS[i], b = KS_CORNERS[j];
-    return [(a[0] + (b[0] - a[0]) * t) * q.Wc / 2, (a[1] + (b[1] - a[1]) * t) * q.Hc / 2];
-  }
-  function ksSpecText(sp) {
-    if (!sp) return "not on file for this model";
-    const tp = sp.tp ? " (third-party source)" : "";
-    if (sp.m === "none") return (/^Needs an option/.test(sp.t || "") ? "no on-board keystone (needs an option or external processor)" : "no keystone correction") + tp;
-    const d = (v) => v == null ? "limit not published" : `±${v}°`, c = (sp.c ? " · corner adjustment" : "") + (sp.a ? " · auto vertical" : "") + tp;
-    if (sp.m === "1D") return `1D: vertical ${d(sp.v)}${c}`;
-    if (sp.m === "2D") return `2D: vertical ${d(sp.v)}, horizontal ${d(sp.h)}${c}`;
-    return `built-in warp / geometry correction${sp.v != null || sp.h != null ? `: vertical ${d(sp.v)}, horizontal ${d(sp.h)}` : ", no published angle limit"}${c}`;
-  }
-
-  // src/main.js
-  var $ = (s, r = document) => r.querySelector(s);
-  var el = (t, c, h) => {
-    const e = document.createElement(t);
-    if (c) e.className = c;
-    if (h != null) e.innerHTML = h;
-    return e;
-  };
-  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  function newRiser(over = {}) {
-    return Object.assign({ id: uid("r"), name: "Riser " + ((S && S.risers ? S.risers.length : 0) + 1), w: 2.44, d: 1.22, h: 0.4, x: siteDims().W / 2, z: 2.5, yaw: 0, gain: 0.08 }, over);
-  }
+  // src/scene/geometry.js
   var V = (x, y, z) => new THREE.Vector3(x, y, z);
   function slope() {
     return S.mode === "outdoor" && S.site.run > 0 ? S.site.rise / S.site.run : 0;
@@ -1922,17 +1927,49 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     const [x, y] = a.split(":").map(Number);
     return x / (y || 1);
   }
-  var view = $("#view");
-  var labelsEl = $("#labels");
-  var renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.localClippingEnabled = true;
-  view.prepend(renderer.domElement);
-  var scene = new THREE.Scene();
-  var PCAM = new THREE.PerspectiveCamera(50, 1, 0.05, 2e3);
-  var OCAM = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 4e3);
-  OCAM.userData.vh = 20;
-  var camera = PCAM;
+
+  // src/scene/three.js
+  var view;
+  var labelsEl;
+  var renderer;
+  var scene;
+  var PCAM;
+  var OCAM;
+  var controls;
+  var dl;
+  var G;
+  function initThree() {
+    view = $("#view");
+    labelsEl = $("#labels");
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.localClippingEnabled = true;
+    view.prepend(renderer.domElement);
+    scene = new THREE.Scene();
+    PCAM = new THREE.PerspectiveCamera(50, 1, 0.05, 2e3);
+    OCAM = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 4e3);
+    OCAM.userData.vh = 20;
+    setCamera(PCAM);
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    scene.add(new THREE.HemisphereLight(16777215, 4473924, 0.9));
+    dl = new THREE.DirectionalLight(16777215, 0.5);
+    dl.position.set(5, 10, 7);
+    scene.add(dl);
+    G = { surf: new THREE.Group(), objs: new THREE.Group(), beams: new THREE.Group(), aux: new THREE.Group(), outl: new THREE.Group(), guides: new THREE.Group() };
+    Object.values(G).forEach((g) => scene.add(g));
+    readTheme();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      readTheme();
+      dirty.objs = dirty.color = dirty.surf = true;
+    });
+    new MutationObserver(() => {
+      readTheme();
+      dirty.objs = dirty.color = dirty.surf = true;
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new ResizeObserver(resize).observe(view);
+  }
   function fitCam(c, aspect) {
     if (c.isOrthographicCamera) {
       const h = c.userData.vh / 2;
@@ -1947,17 +1984,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     const r = view.getBoundingClientRect();
     return r.width / Math.max(1, r.height);
   };
-  var controls = new THREE.OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.12;
-  scene.add(new THREE.HemisphereLight(16777215, 4473924, 0.9));
-  var dl = new THREE.DirectionalLight(16777215, 0.5);
-  dl.position.set(5, 10, 7);
-  scene.add(dl);
-  var G = { surf: new THREE.Group(), objs: new THREE.Group(), beams: new THREE.Group(), aux: new THREE.Group(), outl: new THREE.Group(), guides: new THREE.Group() };
-  Object.values(G).forEach((g) => scene.add(g));
-  var surfaces = [];
-  var pickables = [];
   function cssVar(n) {
     return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
   }
@@ -1966,15 +1992,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     ["--scene", "--scene-grid", "--wall-base", "--screen-base", "--riser-base", "--prop", "--person", "--edge", "--accent", "--ink", "--ax-x", "--ax-y", "--ax-z"].forEach((k) => TC[k] = new THREE.Color(cssVar(k)));
     scene.background = TC["--scene"];
   }
-  readTheme();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    readTheme();
-    dirty.objs = dirty.color = dirty.surf = true;
-  });
-  new MutationObserver(() => {
-    readTheme();
-    dirty.objs = dirty.color = dirty.surf = true;
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   function resize() {
     const r = view.getBoundingClientRect();
     renderer.setSize(r.width, r.height, false);
@@ -1982,7 +1999,8 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     fitCam(PCAM, a);
     fitCam(OCAM, a);
   }
-  new ResizeObserver(resize).observe(view);
+
+  // src/scene/surfaces.js
   function disposeGroup(g) {
     g.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
@@ -2033,8 +2051,8 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   function buildSurfaces() {
     disposeGroup(G.surf);
     disposeGroup(G.aux);
-    surfaces = [];
-    pickables = pickables.filter((m) => !m.userData.surfKey);
+    setSurfaces([]);
+    setPickables(pickables.filter((m) => !m.userData.surfKey));
     const q = S.quality === "fine" ? 1 : 0.55;
     const step = 0.07 / q;
     for (const s of S.screens) {
@@ -2093,7 +2111,20 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     }
     buildOccluders();
   }
-  var quads = [];
+
+  // src/main.js
+  var $ = (s, r = document) => r.querySelector(s);
+  var el = (t, c, h) => {
+    const e = document.createElement(t);
+    if (c) e.className = c;
+    if (h != null) e.innerHTML = h;
+    return e;
+  };
+  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function newRiser(over = {}) {
+    return Object.assign({ id: uid("r"), name: "Riser " + ((S && S.risers ? S.risers.length : 0) + 1), w: 2.44, d: 1.22, h: 0.4, x: siteDims().W / 2, z: 2.5, yaw: 0, gain: 0.08 }, over);
+  }
+  initThree();
   var RAWMODEL = null;
   var MODELGEO = null;
   var BVH = null;
@@ -2643,7 +2674,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     G.aux.add(sl);
   }
   function buildOccluders() {
-    quads = [];
+    setQuads([]);
     if (S.mode === "theatre") for (const q of thOcc) {
       const nn = q.a.clone().cross(q.b);
       quads.push({ owner: q.key, ox: q.o.x, oy: q.o.y, oz: q.o.z, ax: q.a.x, ay: q.a.y, az: q.a.z, bx: q.b.x, by: q.b.y, bz: q.b.z, nx: nn.x, ny: nn.y, nz: nn.z, aa: q.a.lengthSq(), bb: q.b.lengthSq() });
@@ -2669,7 +2700,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   }
   function buildObjects() {
     disposeGroup(G.objs);
-    pickables = pickables.filter((m) => m.userData.surfKey);
+    setPickables(pickables.filter((m) => m.userData.surfKey));
     buildGuides();
     for (const p of S.projectors) {
       const g = new THREE.Group();
@@ -2824,6 +2855,13 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
       rows.push(`<dt>Result</dt><dd>${res}</dd>`);
     }
     return rows.join("");
+  }
+  function ksText(q) {
+    const k = q.ks;
+    if (!k || k.state === "nohit") return "";
+    const sq = k.need.v < 1 && k.need.h < 1;
+    const need = sq ? `Square to the ${esc(k.surf)}: no keystone needed.` : `Meets the ${esc(k.surf)} ${k.need.v.toFixed(1)}° off vertically and ${k.need.h.toFixed(1)}° sideways.`;
+    return need;
   }
   function compute() {
     const t0 = performance.now();
@@ -5262,7 +5300,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
   function shot(w, h, { view: v, top } = {}) {
     const keepV = S.view, keepCam = camera, keepObj = controls.object;
     if (top) {
-      camera = OCAM;
+      setCamera(OCAM);
       controls.object = OCAM;
     }
     const cam = { p: camera.position.clone(), u: camera.up.clone(), q: camera.quaternion.clone(), t: controls.target.clone(), fov: camera.fov, zoom: camera.zoom, vh: camera.userData.vh };
@@ -5292,7 +5330,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       camera.userData.vh = cam.vh;
     }
     camera.fov = cam.fov;
-    camera = keepCam;
+    setCamera(keepCam);
     controls.object = keepObj;
     renderer.setPixelRatio(camMoving ? Math.min(1, FULL_PR) : FULL_PR);
     resize();
@@ -5755,7 +5793,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     controls.enabled = m !== "pov" && m !== "person";
     const want = m === "top" ? OCAM : PCAM;
     if (camera !== want) {
-      camera = want;
+      setCamera(want);
       controls.object = want;
     }
     controls.enableRotate = m !== "top";
