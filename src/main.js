@@ -7,6 +7,7 @@ import { toD, fromD, fmtLen, fmtLum, lumUnitLabel, fmtL, modelOf, lensesFor, len
 import { MODELS, MODEL, FAM, bodyKeys, orientOf, CUSTOM_LENS } from './core/catalog/projectors.js';
 import { shiftSpec, hRange, restShift, shiftUse } from './core/catalog/shift.js';
 import { lensRangeFor } from './core/catalog/library.js';
+import { projectorOptics } from './core/optics.js';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* ============================== CATALOG ============================== */
@@ -456,14 +457,8 @@ function personH(h){const t=PT[h.type]||PT.standing;return h.hh?h.hh:t.h;}
 /* ============================== LIGHT COMPUTATION ============================== */
 let PJ=[],stats={scr:{},proj:{},warn:[]};
 function prep(){
-  return S.projectors.map((p,k)=>{
-    const m=modelOf(p),lens=lensOf(p),[a,b]=lensRange(p);const tr=a+(b-a)*clamp(p.zoom,0,1);
-    const asp=m.rw/m.rh,W1=1/tr,H1=W1/asp;const ca=p.content==='native'?asp:(aspectVal(p.content)||asp);
-    let Wc,Hc;if(ca>=asp){Wc=W1;Hc=W1/ca;}else{Hc=H1;Wc=H1*ca;}
-    const cx=p.shiftH/100*W1,cy=p.shiftV/100*H1;const L=lensPos(p);const B=projBasis(p);
-    const lm=m.lm*(lens.lm||1)*p.out/100*S.derate/100;const un=S.uniformity/100;
-    return {p,k,m,lens,a,b,tr,asp,W1,H1,Wc,Hc,cx,cy,L,...B,lm,lmContent:lm*(Wc*Hc)/(W1*H1),sigma:lm/(W1*H1),un,vn:1/(1-(1-un)/3),on:p.on!==false};
-  });
+  return S.projectors.map((p,k)=>projectorOptics(p,k,{model:modelOf(p),lens:lensOf(p),range:lensRange(p),
+    contentAspect:p.content==='native'?null:aspectVal(p.content),L:lensPos(p),basis:projBasis(p),derate:S.derate,uniformity:S.uniformity}));
 }
 function blockedByQuads(Lx,Ly,Lz,dx,dy,dz,owner){
   for(let i=0;i<quads.length;i++){const q=quads[i];if(q.owner===owner)continue;

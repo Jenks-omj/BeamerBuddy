@@ -990,6 +990,27 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return n;
   }
 
+  // src/core/optics.js
+  function projectorOptics(p, k, ctx) {
+    const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
+    const tr = a + (b - a) * clamp(p.zoom, 0, 1);
+    const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
+    const ca = ctx.contentAspect || asp;
+    let Wc, Hc;
+    if (ca >= asp) {
+      Wc = W1;
+      Hc = W1 / ca;
+    } else {
+      Hc = H1;
+      Wc = H1 * ca;
+    }
+    const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
+    const L = ctx.L, B = ctx.basis;
+    const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
+    const un = ctx.uniformity / 100;
+    return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
+  }
+
   // src/main.js
   var $ = (s, r = document) => r.querySelector(s);
   var el = (t, c, h) => {
@@ -2154,26 +2175,16 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var PJ = [];
   var stats = { scr: {}, proj: {}, warn: [] };
   function prep() {
-    return S.projectors.map((p, k) => {
-      const m = modelOf2(p), lens = lensOf2(p), [a, b] = lensRange2(p);
-      const tr = a + (b - a) * clamp(p.zoom, 0, 1);
-      const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
-      const ca = p.content === "native" ? asp : aspectVal(p.content) || asp;
-      let Wc, Hc;
-      if (ca >= asp) {
-        Wc = W1;
-        Hc = W1 / ca;
-      } else {
-        Hc = H1;
-        Wc = H1 * ca;
-      }
-      const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
-      const L = lensPos(p);
-      const B = projBasis(p);
-      const lm = m.lm * (lens.lm || 1) * p.out / 100 * S.derate / 100;
-      const un = S.uniformity / 100;
-      return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
-    });
+    return S.projectors.map((p, k) => projectorOptics(p, k, {
+      model: modelOf2(p),
+      lens: lensOf2(p),
+      range: lensRange2(p),
+      contentAspect: p.content === "native" ? null : aspectVal(p.content),
+      L: lensPos(p),
+      basis: projBasis(p),
+      derate: S.derate,
+      uniformity: S.uniformity
+    }));
   }
   function blockedByQuads(Lx, Ly, Lz, dx, dy, dz, owner) {
     for (let i = 0; i < quads.length; i++) {
