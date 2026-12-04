@@ -15,6 +15,7 @@ import { MOUNTS, isPortrait, mountOf, wrap180 } from '../mounting.js';
 import { btn, panel, render, sec } from '../panel.js';
 import { reasonText } from '../../core/follow.js';
 import { lockScreen, lockState } from '../lock.js';
+import { wallWarning } from '../../scene/collide.js';
 import { shadowGroups, shadowText } from './crowds.js';
 import { compareCols, compareHTML, renderOptions, renderProposal, venueText } from './options.js';
 /* ---------- Report ---------- */
@@ -134,6 +135,8 @@ export function projWarnings(p) {
     return out;
   }
   if (!st.hit) out.push({ lvl: 'bad', t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
+  const ww = wallWarning(p, 'proj');
+  if (ww) out.push({ lvl: 'warn', t: ww });
   const ls = p.lock && lockState(p),
     lsc = p.lock && lockScreen(p);
   if (ls && !ls.ok && lsc)
@@ -228,6 +231,8 @@ export function allWarnings() {
   const w = [];
   S.projectors.forEach((p) => w.push(...projWarnings(p)));
   S.screens.forEach((x) => {
+    const ww = wallWarning(x, 'scr');
+    if (ww) w.push({ lvl: 'warn', t: ww });
     const st = stats.scr[x.id];
     if (!st) return;
     shadowGroups(st).forEach((g) => w.push({ lvl: 'bad', t: shadowText(g, x, st.sf.N) }));

@@ -452,6 +452,7 @@ export function renderProj() {
   );
   pos.append(g3);
   pos.append(chk(p, 'on', 'Projector on', { on: 'obj' }));
+  pos.append(chk(p, 'pastWalls', 'Can sit past walls (booth or window)', { on: 'obj' }));
   const fit = sec('Fit to target');
   const lockBox = el('div', 'lockbox');
   fit.append(lockBox);

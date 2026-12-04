@@ -225,6 +225,7 @@ export function renderScr() {
     fld('Tilt °', num(x, 'tilt', { kind: 'n', step: 1, min: -90, max: 90, on: 'surf' })),
   );
   pos.append(g2);
+  pos.append(chk(x, 'pastWalls', 'Can sit past walls (booth or window)', { on: 'surf' }));
   pos.append(chk(x, 'rear', 'Rear-projection screen (lit from behind counts)', { on: 'surf' }));
   const r = el('div', 'row');
   const W = siteDims();

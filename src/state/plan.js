@@ -133,6 +133,7 @@ export function newProjector(over = {}) {
       img: null,
       cost: null,
       ks: false,
+      pastWalls: false,
       color: COLORS[(S ? S.projectors.length : 0) % COLORS.length],
     },
     over,
@@ -157,6 +158,7 @@ export function newScreen(over = {}) {
       bend: 'h',
       gain: 1.0,
       cost: null,
+      pastWalls: false,
     },
     over,
   );
