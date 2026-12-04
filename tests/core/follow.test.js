@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { v3 as v } from '../../src/core/vec3.js';
-import { basisOf, aimOf, fitInPlace, follow, toChip } from '../../src/core/follow.js';
+import { basisOf, aimOf, fitInPlace, follow, placeFor, toChip } from '../../src/core/follow.js';
 
 const SS = { base: 0, v: [-50, 50], hr: [-20, 20], h: 20, env: 'rect', circ: null, fixed: false };
 
@@ -36,6 +36,8 @@ function inp(o = {}) {
     ss,
     pts,
     c: o.faceUp ? v(cx, 0, cz) : v(cx, cy, cz),
+    sw: W,
+    sh: H,
     n,
     lock: { tilt: 'free', tiltDeg: 0, pan: 'free', panDeg: 0, maxOff: 15, ...(o.lock || {}) },
     floorAt: () => 0,
@@ -152,4 +154,41 @@ test('curved screen: edge midpoints are covered too', () => {
   const r = follow(I, { allowMove: false });
   assert.equal(r.kind, 'adjust');
   assert.ok(allCovered(I, r));
+});
+
+test('screen pushed beyond the lens range: moves, nearest and with headroom', () => {
+  const I = inp({ dz: -6 }); // screen now 12 m away; the lens tops out at 2.0 × 4 m = 8 m
+  const r = follow(I);
+  assert.equal(r.kind, 'move');
+  assert.ok(r.zoom >= 0.1 - 1e-9 && r.zoom <= 0.9 + 1e-9);
+  assert.ok(r.moved < 5); // needs ~4.3 m forward at zoom 0.9 (tr 1.92 → 7.68 m from a 12 m screen)
+  assert.ok(allCovered(I, r));
+});
+
+test('moves never leave the venue or go below the floor', () => {
+  const r = follow(inp({ dz: -6, bounds: { x0: 0, x1: 10, z0: 0, z1: 9 } }));
+  assert.ok(r.kind !== 'move' || (r.L.z <= 9 && r.L.z >= 0 && r.L.y >= 0));
+});
+
+test('no spot works: none with a reason, projector untouched', () => {
+  const r = follow(inp({ dz: -40, bounds: { x0: 0, x1: 10, z0: 0, z1: 9 } }));
+  assert.equal(r.kind, 'none');
+  assert.ok(['throw', 'shift', 'angle', 'space', 'behind'].includes(r.reason));
+});
+
+test('moves are off for Lock here', () => {
+  assert.equal(follow(inp({ dz: -6 }), { allowMove: false }).kind, 'none');
+});
+
+test('placeFor: level, square, middle zoom, at the fill distance for tr 1.6', () => {
+  const P = placeFor(inp());
+  assert.equal(P.pitch, 0);
+  assert.equal(P.yaw, 0);
+  assert.equal(P.zoom, 0.5);
+  assert.ok(Math.abs(P.L.z - 6.4) < 1e-6); // 1.6 × 4 m
+  assert.ok(Math.abs(P.L.x - 5) < 1e-6 && Math.abs(P.L.y - 2) < 1e-6);
+});
+
+test('placeFor on a floor screen falls back to aiming', () => {
+  assert.equal(placeFor(inp({ faceUp: true })).faceUp, true);
 });

@@ -7,6 +7,8 @@ import { D2R } from './units.js';
 import { shiftUse } from './catalog/shift.js';
 
 const EPS = 1e-9;
+/* how much bigger than the screen the picture may get so lens shift can place it */
+const OVERFILL = 0.05;
 
 /* the projector's right / up / forward, as three.js r128 builds them from Euler (pitch, yaw, roll) in order 'YXZ' */
 export function basisOf(yaw, pitch, roll) {
@@ -46,7 +48,8 @@ const inside = (x, lo, hi) => x >= lo - 1e-7 && x <= hi + 1e-7;
 
 /* Zoom and lens shift only, from a fixed position and aim. The picture covers the screen when every sample point lands
    inside the content rectangle: in image widths at 1 m, |x·tr − sH/100| ≤ kw/2 and |y·tr − sV/(100·asp)| ≤ kh/2.
-   The tightest fill (largest throw ratio) wins, as "Zoom to fill" does. opts.pin keeps the current shift exactly. */
+   The tightest fill (largest throw ratio) wins, as "Zoom to fill" does; it may grow by up to 5% so the shift fits.
+   opts.pin keeps the current shift exactly. */
 export function fitInPlace(input, pose, opts = {}) {
   const { pts, range, asp, kw, kh, ss } = input;
   const [a, b] = range;
@@ -63,8 +66,11 @@ export function fitInPlace(input, pose, opts = {}) {
     y0 = Math.min(y0, q.y);
     y1 = Math.max(y1, q.y);
   }
-  const trT = Math.min(b, x1 > x0 ? kw / (x1 - x0) : Infinity, y1 > y0 ? kh / (y1 - y0) : Infinity);
-  if (trT < a - EPS) return { ok: false, reason: 'throw' };
+  /* the exact fill on the tighter axis must be a zoom the lens has: nearer is too small a picture, farther spills */
+  const exact = Math.min(x1 > x0 ? kw / (x1 - x0) : Infinity, y1 > y0 ? kh / (y1 - y0) : Infinity);
+  if (exact < a - 1e-7 || exact > b + 1e-7) return { ok: false, reason: 'throw' };
+  const trT = Math.max(a, Math.min(b, exact)),
+    trLo = Math.max(a, trT * (1 - OVERFILL));
   /* the shift each axis allows at throw ratio tr, in % (H of image width, V of image height) */
   const allowed = (tr) => ({
     h: [(x1 * tr - kw / 2) * 100, (x0 * tr + kw / 2) * 100],
@@ -88,10 +94,10 @@ export function fitInPlace(input, pose, opts = {}) {
   };
   const N = 50;
   for (let i = 0; i <= N; i++) {
-    const tr = trT - ((trT - a) * i) / N;
+    const tr = trT - ((trT - trLo) * i) / N;
     const s = tryAt(tr);
     if (s) return { ok: true, tr, zoom: zoomOf(tr, range), ...s };
-    if (trT - a < EPS) break;
+    if (trT - trLo < EPS) break;
   }
   return { ok: false, reason: 'shift' };
 }
@@ -215,5 +221,82 @@ export function follow(input, opts = {}) {
   const o = { allowMove: true, ignoreMaxOff: false, ...opts };
   const r = inPlace(input, input.L, o);
   if (r.kind) return r;
+  if (o.allowMove) {
+    const m = nearestSpot(input, o, true) || nearestSpot(input, o, false);
+    if (m) return m;
+  }
   return { kind: 'none', reason: r.reason };
+}
+/* is an in-place result comfortable: 10% of the zoom range and of the shift range left spare */
+function roomy(input, r) {
+  const [a, b] = input.range,
+    ss = input.ss;
+  if (b > a && (r.zoom < 0.1 - 1e-9 || r.zoom > 0.9 + 1e-9)) return false;
+  if (ss && !ss.fixed && shiftUse(ss, r.shiftV, r.shiftH).f > 0.9 + 1e-9) return false;
+  return true;
+}
+/* The nearest lens position (straight-line distance) from which the in-place steps fill the screen. Rings of growing
+   radius around the current lens, 72 headings at five heights each; the first ring with a working spot wins, then a
+   bisection along that direction finds the closest point. */
+function nearestSpot(input, opts, headroom) {
+  const L0 = input.L,
+    B = input.bounds;
+  const diag = Math.hypot(B.x1 - B.x0, B.z1 - B.z0) + 1;
+  const tryAt = (L) => {
+    if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return null;
+    if (L.y < input.floorAt(L.x, L.z) - EPS || L.y > input.ceilAt(L.x, L.z) + EPS) return null;
+    const r = inPlace(input, L, { ignoreMaxOff: false });
+    return r.kind && (!headroom || roomy(input, r)) ? r : null;
+  };
+  const dirs = [];
+  for (const k of [0, 0.5, -0.5, 1, -1]) {
+    const hr = Math.sqrt(Math.max(0, 1 - k * k));
+    if (hr < EPS) dirs.push(v3(0, k, 0));
+    else for (let i = 0; i < 72; i++) dirs.push(v3(Math.cos(i * 5 * D2R) * hr, k, Math.sin(i * 5 * D2R) * hr));
+  }
+  let prev = 0;
+  for (let rad = 0.05; prev < diag; rad *= 1.15) {
+    for (const d of dirs) {
+      if (!tryAt(L0.clone().addScaledVector(d, rad))) continue;
+      let lo = prev,
+        hi = rad;
+      for (let i = 0; i < 10; i++) {
+        const m = (lo + hi) / 2;
+        if (tryAt(L0.clone().addScaledVector(d, m))) hi = m;
+        else lo = m;
+      }
+      const L = L0.clone().addScaledVector(d, hi);
+      return { ...tryAt(L), kind: 'move', step: 'move', L, moved: hi };
+    }
+    prev = rad;
+  }
+  return null;
+}
+/* Auto-place: square to the screen's horizontal normal and centred, at the middle of the zoom range, at the height
+   the lens offset needs (as "Place level for target" does). A screen facing up or down gets the aim instead. */
+export function placeFor(input) {
+  const [a, b] = input.range,
+    ss = input.ss,
+    tr = (a + b) / 2;
+  const shiftV = ss ? Math.max(ss.v[0], Math.min(ss.v[1], ss.base)) : 0;
+  const n = input.n,
+    nh = v3(n.x, 0, n.z);
+  if (nh.length() < Math.sin(5 * D2R)) {
+    const A = aimAt({ ...input, shiftH: 0, shiftV, zoom: 0.5 }, input.L);
+    return { L: input.L.clone(), ...A, zoom: 0.5, shiftH: 0, shiftV, faceUp: true };
+  }
+  nh.normalize();
+  if (input.L.clone().sub(input.c).dot(nh) < 0) nh.negate();
+  const yaw = Math.atan2(nh.x, nh.z) / D2R,
+    pitch = 0;
+  const Wc = input.kw / tr,
+    Hc = input.kh / tr,
+    cy = shiftV / 100 / (tr * input.asp);
+  const D = Math.max(input.sw / Wc, input.sh / Hc);
+  const Bs = basisOf(yaw, pitch, input.roll);
+  const L = input.c
+    .clone()
+    .addScaledVector(nh, D)
+    .addScaledVector(Bs.u, -cy * D);
+  return { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false };
 }
