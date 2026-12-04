@@ -1,0 +1,3 @@
+- Describe throw ratios and lumen figures as planning estimates; confirm lens choice with manufacturers' calculators.
+- Keep artwork images in the browser, not in the plan code.
+- the focus is on being easy to use, clear, and accesible for artists and curators
