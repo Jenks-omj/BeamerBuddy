@@ -10,9 +10,12 @@
     "parity:compare": "node tests/parity/compare.mjs",
     "build": "node scripts/build.mjs",
     "build:debug": "node scripts/build.mjs --debug",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "lint": "eslint src"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }

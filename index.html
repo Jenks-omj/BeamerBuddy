@@ -353,24 +353,12 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   function setS(v) {
     S = v;
   }
+  var LIB = { projectors: [], lenses: [] };
+  function setLIB(v) {
+    LIB = v;
+  }
 
-  // src/state/bound.js
-  var toD = (m) => S.units === "ft" ? m * FT : m;
-  var fromD = (v) => S.units === "ft" ? v / FT : v;
-  var fmtLen = (m, d = 2) => formatLength(m, S.units, d);
-  var fmtLum = (nits, E) => formatBrightness(nits, E, S.lumUnit);
-  var lumUnitLabel = () => S.lumUnit === "fl" ? "fL" : S.lumUnit === "lux" ? "lx" : "nits";
-  var fmtL = (nits, gain) => fmtLum(nits, luxFromNits(nits, gain));
-
-  // src/main.js
-  var $ = (s, r = document) => r.querySelector(s);
-  var el = (t, c, h) => {
-    const e = document.createElement(t);
-    if (c) e.className = c;
-    if (h != null) e.innerHTML = h;
-    return e;
-  };
-  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  // src/core/catalog/lenses.js
   var FAM = {
     /* Christie: shift from each body's lens / throw-ratio (LTR) tables. Christie quotes offset in % of half the image, so values are
        halved here. Each axis is listed with the other at zero; Christie doesn't publish a combined range. Body classes (by / no keys):
@@ -521,6 +509,8 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
       { id: "ls1lt3", name: "LS1LT3 Long Zoom 2 (5J.JAM37.041)", min: 5.31, max: 8.26, sv: [0, 50], sh: 10 }
     ] }
   };
+
+  // src/core/catalog/projectors.js
   var RAW = [
     ["Christie", "Griffyn", "Griffyn 4K50-RGB", 5e4, 4096, 2160, "3DLP RGB pure laser", "CH4K", { ks: { m: "warp", c: 1, t: "Datasheet: 'Warping and blending standard • Christie Twist™ / optional • Twist Premium and Twist Pro'; 'Expertly warp and blend multi-projector arrays with built-in Christie Twist™'. TruLife+ User Guide (applies to Griff", src: "https://www.christiedigital.com/globalassets/resources/public/Griffyn-4K50-RGB-data-sheet.pdf ; TruLife+ User Guide 020-103315-22 https://www.christiedigital.com/globalassets/resources/public/020-103315-22-Christie-LIT-MAN-USR-TruLifePlus.pdf" } }],
     ["Christie", "Griffyn", "Griffyn 4K35-RGB", 36e3, 4096, 2160, "3DLP RGB pure laser", "CH4K", { ks: { m: "warp", c: 1, t: "Datasheet: 'Warping and blending standard • Christie Twist™ • Christie Mystique™ Lite (complimentary software download) / optional • Twist Premium and Twist Pro'. TruLife+ User Guide (applies to Griffyn Series): Manual: ", src: "https://www.christiedigital.com/globalassets/resources/public/Griffyn-4K35-RGB-data_sheet.pdf ; TruLife+ User Guide 020-103315-22 https://www.christiedigital.com/globalassets/resources/public/020-103315-22-Christie-LIT-MAN-USR-TruLifePlus.pdf" } }],
@@ -794,6 +784,109 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     m.fam = "FX:" + m.id;
     FAM[m.fam] = { name: `Built-in ${a === b ? a + ":1 fixed" : a + "–" + b + ":1 zoom"}`, src: m.src || "", verified: !m.unc, fixed: true, lenses: [{ id: "fx", name: `Built-in ${a === b ? a + ":1 fixed lens" : a + "–" + b + ":1 zoom"}`, min: a, max: b }] };
   });
+  var ORIENT = {
+    "Barco|UDX": { ceil: true, port: true, free: true },
+    "Barco|UDM": { ceil: true, port: true, free: true },
+    "Barco|QDX": { ceil: true, port: true, free: true },
+    "Barco|HDF / HDX": { ceil: true, port: true, roll: 15, note: "Any pitch; side-to-side tilt within ±15°, and portrait only with the lamp door at the bottom (HDF limits taken from the HDX manual)" },
+    "Barco|G Series": { ceil: true, port: true, free: true },
+    "Barco|I Series": { ceil: true, port: true, free: true },
+    "Barco|F Series": { ceil: true, port: true, free: true }
+  };
+  {
+    const full = "LU9235 LU9245 LU9255 LU9715 LU9750 LU9800 LU9915 LK936ST LK936ST+ LK954ST LU951ST LK953ST LU960ST LU960ST2 LU960UST LU785 LH830ST LK830ST LW830ST".split(" "), any = "LH930 LK935 LK952 LU710 LU930 LU935 LU950 LU951 LU895UST".split(" "), tv = "V5000i V5010i V7000i V7050i".split(" "), portable = "GP100A GS2 GS50 GV1 GV10 GV11 GV30 GV31 GV32 GV50 GV50P".split(" ");
+    MODELS.forEach((m) => {
+      if (m.mfr !== "BenQ" || m.orient) return;
+      const n = m.name;
+      m.orient = full.includes(n) ? { ceil: true, port: true, free: true, est: n === "LU9245" || n === "LU9255" } : any.includes(n) ? { ceil: true, free: true, note: "BenQ lists 360° installation but doesn’t mention portrait" } : tv.includes(n) ? { ceil: false, port: false, tilt: 0, est: true, note: "Made to sit on a console in front of the screen" } : n === "GP520" ? { ceil: true, note: 'BenQ: front, side, inverted or upward projection from the 1/4" screw mount' } : portable.includes(n) ? { ceil: false, port: false, est: true, note: "Portable: upward projection from its own stand, not a ceiling hang" } : /lamp/.test(m.tech) ? { ceil: true, port: false, tilt: 15, est: true, note: "BenQ lamp models: keep within ±15° front to back and ±10° side to side" } : { ceil: true, est: true, note: "Ceiling mount listed; BenQ doesn’t say whether it can run on its side or at any tilt" };
+    });
+  }
+  MODELS.forEach((m) => {
+    if (m.mfr === "Barco" && m.line === "F70") m.orient = { ceil: true, port: true, free: true, est: true, note: "Assumed from the F90, which shares its platform" };
+  });
+  function orientOf(m) {
+    return m && (m.orient || ORIENT[m.mfr + "|" + m.series]) || null;
+  }
+  MODELS.push({ id: "custom", mfr: "Other", series: "Custom", name: "Custom projector…", lm: 1e4, rw: 1920, rh: 1200, tech: "Enter your own specs", fam: null, custom: true });
+  var MODEL = Object.fromEntries(MODELS.map((m) => [m.id, m]));
+  MODEL["barco-qdx-n4k-native-4k-40k-class-"] = MODEL["barco-qdx-n4k45"];
+  var CUSTOM_LENS = { id: "custom", name: "Custom lens / zoom range…", custom: true };
+
+  // src/core/catalog/library.js
+  function parseLib(json) {
+    const o = JSON.parse(json);
+    return { projectors: Array.isArray(o.projectors) ? o.projectors : [], lenses: Array.isArray(o.lenses) ? o.lenses : [] };
+  }
+  function mergeLib(lib, o, rand = () => Math.random()) {
+    if (!o) return 0;
+    let n = 0;
+    ["projectors", "lenses"].forEach((k) => (Array.isArray(o[k]) ? o[k] : []).forEach((it) => {
+      if (!it || !it.name) return;
+      if (!it.id) it.id = (k === "projectors" ? "u-" : "ul-") + rand().toString(36).slice(2, 9);
+      if (!lib[k].some((x) => x.id === it.id)) {
+        lib[k].push(it);
+        n++;
+      }
+    }));
+    return n;
+  }
+  function userModel(lib, id) {
+    const u = lib.projectors.find((x) => x.id === id);
+    return u ? { id: u.id, mfr: u.mfr || "My equipment", series: "My equipment", name: u.name, lm: +u.lm || 1e3, rw: +u.rw || 1920, rh: +u.rh || 1080, tech: u.tech || "Custom specs", fam: FAM[u.fam] ? u.fam : null, user: true } : null;
+  }
+  function userLenses(lib) {
+    return lib.lenses.map((l) => ({ id: l.id, name: "My lens: " + l.name, min: Math.min(+l.min, +l.max), max: Math.max(+l.min, +l.max), lm: l.lm != null && l.lm !== "" ? +l.lm / 100 : 1, note: l.note || "", user: true }));
+  }
+  function modelOf(p, lib) {
+    if (p.model && String(p.model).startsWith("u-")) {
+      const u = userModel(lib, p.model);
+      if (u) return u;
+    }
+    const m = MODEL[p.model] || MODELS[0];
+    if (m.custom) return { ...m, lm: p.cLm, rw: p.cRw, rh: p.cRh, name: p.cName || m.name };
+    return m;
+  }
+  function lensesFor(m, lib) {
+    const F = m.fam ? FAM[m.fam] : null, ks = bodyKeys(m);
+    let ls = F ? F.lenses : [];
+    if (m.noBig) ls = ls.filter((l) => !l.big);
+    ls = ls.filter((l) => !(l.no && l.no.some((k) => ks.includes(k))) && !(F.strict && l.tr && !l.tr[m.tc || "WU"]));
+    return [...ls, ...userLenses(lib), CUSTOM_LENS];
+  }
+  function lensOf(p, lib) {
+    const m = modelOf(p, lib);
+    const ls = lensesFor(m, lib);
+    return ls.find((l) => l.id === p.lens) || ls.find((l) => l.id === defaultLens(m, lib)) || ls[0];
+  }
+  function lensRangeFor(l, m, p) {
+    if (l.custom) return [Math.min(p.cMin, p.cMax), Math.max(p.cMin, p.cMax)];
+    if (l.tr) {
+      const c = m.tc || "WU";
+      let r = l.tr[c];
+      if (!r) r = l.tr.WU.map((v) => +(v * 0.95).toFixed(2));
+      return r;
+    }
+    return [l.min, l.max];
+  }
+  function lensRange(p, lib) {
+    return lensRangeFor(lensOf(p, lib), modelOf(p, lib), p);
+  }
+  function defaultLens(m, lib) {
+    const ls = lensesFor(m, lib);
+    let best = ls[0], bd = 1e9;
+    for (const l of ls) {
+      if (l.custom) continue;
+      const [a, b] = lensRangeFor(l, m, {});
+      const d = Math.abs((a + b) / 2 - 1.7);
+      if (d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    return best.id;
+  }
+
+  // src/core/catalog/shift.js
   function shiftSpec(m, lens) {
     if (!m) return null;
     const F = m.fam && FAM[m.fam] || {}, pick = (o) => {
@@ -832,8 +925,8 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     const fc = ss.circ && (fv || fh) ? circFrac(ss.circ, v, h) : 0;
     return { fv, fh, fc, f: Math.max(ss.env === "diamond" ? fv + fh : Math.max(fv, fh), fc) };
   }
-  function clampShift(p, axis) {
-    const ss = shiftSpec(modelOf(p), lensOf(p));
+  function clampShift(p, axis, m, lens) {
+    const ss = shiftSpec(m, lens);
     if (!ss || ss.fixed) return false;
     const u = shiftUse(ss, p.shiftV, p.shiftH), c = ss.circ;
     if (axis === "v") {
@@ -861,40 +954,25 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     p.shiftH = h;
     return true;
   }
-  var ORIENT = {
-    "Barco|UDX": { ceil: true, port: true, free: true },
-    "Barco|UDM": { ceil: true, port: true, free: true },
-    "Barco|QDX": { ceil: true, port: true, free: true },
-    "Barco|HDF / HDX": { ceil: true, port: true, roll: 15, note: "Any pitch; side-to-side tilt within ±15°, and portrait only with the lamp door at the bottom (HDF limits taken from the HDX manual)" },
-    "Barco|G Series": { ceil: true, port: true, free: true },
-    "Barco|I Series": { ceil: true, port: true, free: true },
-    "Barco|F Series": { ceil: true, port: true, free: true }
-  };
-  {
-    const full = "LU9235 LU9245 LU9255 LU9715 LU9750 LU9800 LU9915 LK936ST LK936ST+ LK954ST LU951ST LK953ST LU960ST LU960ST2 LU960UST LU785 LH830ST LK830ST LW830ST".split(" "), any = "LH930 LK935 LK952 LU710 LU930 LU935 LU950 LU951 LU895UST".split(" "), tv = "V5000i V5010i V7000i V7050i".split(" "), portable = "GP100A GS2 GS50 GV1 GV10 GV11 GV30 GV31 GV32 GV50 GV50P".split(" ");
-    MODELS.forEach((m) => {
-      if (m.mfr !== "BenQ" || m.orient) return;
-      const n = m.name;
-      m.orient = full.includes(n) ? { ceil: true, port: true, free: true, est: n === "LU9245" || n === "LU9255" } : any.includes(n) ? { ceil: true, free: true, note: "BenQ lists 360° installation but doesn’t mention portrait" } : tv.includes(n) ? { ceil: false, port: false, tilt: 0, est: true, note: "Made to sit on a console in front of the screen" } : n === "GP520" ? { ceil: true, note: 'BenQ: front, side, inverted or upward projection from the 1/4" screw mount' } : portable.includes(n) ? { ceil: false, port: false, est: true, note: "Portable: upward projection from its own stand, not a ceiling hang" } : /lamp/.test(m.tech) ? { ceil: true, port: false, tilt: 15, est: true, note: "BenQ lamp models: keep within ±15° front to back and ±10° side to side" } : { ceil: true, est: true, note: "Ceiling mount listed; BenQ doesn’t say whether it can run on its side or at any tilt" };
-    });
-  }
-  MODELS.forEach((m) => {
-    if (m.mfr === "Barco" && m.line === "F70") m.orient = { ceil: true, port: true, free: true, est: true, note: "Assumed from the F90, which shares its platform" };
-  });
-  function orientOf(m) {
-    return m && (m.orient || ORIENT[m.mfr + "|" + m.series]) || null;
-  }
-  MODELS.push({ id: "custom", mfr: "Other", series: "Custom", name: "Custom projector…", lm: 1e4, rw: 1920, rh: 1200, tech: "Enter your own specs", fam: null, custom: true });
-  var MODEL = Object.fromEntries(MODELS.map((m) => [m.id, m]));
-  MODEL["barco-qdx-n4k-native-4k-40k-class-"] = MODEL["barco-qdx-n4k45"];
-  var CUSTOM_LENS = { id: "custom", name: "Custom lens / zoom range…", custom: true };
-  var LIB = { projectors: [], lenses: [] };
+
+  // src/state/bound.js
+  var toD = (m) => S.units === "ft" ? m * FT : m;
+  var fromD = (v) => S.units === "ft" ? v / FT : v;
+  var fmtLen = (m, d = 2) => formatLength(m, S.units, d);
+  var fmtLum = (nits, E) => formatBrightness(nits, E, S.lumUnit);
+  var lumUnitLabel = () => S.lumUnit === "fl" ? "fL" : S.lumUnit === "lux" ? "lx" : "nits";
+  var fmtL = (nits, gain) => fmtLum(nits, luxFromNits(nits, gain));
+  var modelOf2 = (p) => modelOf(p, LIB);
+  var lensesFor2 = (m) => lensesFor(m, LIB);
+  var lensOf2 = (p) => lensOf(p, LIB);
+  var lensRange2 = (p) => lensRange(p, LIB);
+  var defaultLens2 = (m) => defaultLens(m, LIB);
+  var clampShift2 = (p, axis) => clampShift(p, axis, modelOf2(p), lensOf2(p));
   function loadLib() {
     try {
       const j = localStorage.getItem("throwline:lib");
       if (j) {
-        const o = JSON.parse(j);
-        LIB = { projectors: Array.isArray(o.projectors) ? o.projectors : [], lenses: Array.isArray(o.lenses) ? o.lenses : [] };
+        setLIB(parseLib(j));
       }
     } catch (e) {
     }
@@ -905,75 +983,22 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     } catch (e) {
     }
   }
-  function mergeLib(o) {
+  function mergeLib2(o) {
     if (!o) return 0;
-    let n = 0;
-    ["projectors", "lenses"].forEach((k) => (Array.isArray(o[k]) ? o[k] : []).forEach((it) => {
-      if (!it || !it.name) return;
-      if (!it.id) it.id = (k === "projectors" ? "u-" : "ul-") + Math.random().toString(36).slice(2, 9);
-      if (!LIB[k].some((x) => x.id === it.id)) {
-        LIB[k].push(it);
-        n++;
-      }
-    }));
+    const n = mergeLib(LIB, o);
     saveLib();
     return n;
   }
-  function userModel(id) {
-    const u = LIB.projectors.find((x) => x.id === id);
-    return u ? { id: u.id, mfr: u.mfr || "My equipment", series: "My equipment", name: u.name, lm: +u.lm || 1e3, rw: +u.rw || 1920, rh: +u.rh || 1080, tech: u.tech || "Custom specs", fam: FAM[u.fam] ? u.fam : null, user: true } : null;
-  }
-  function userLenses() {
-    return LIB.lenses.map((l) => ({ id: l.id, name: "My lens: " + l.name, min: Math.min(+l.min, +l.max), max: Math.max(+l.min, +l.max), lm: l.lm != null && l.lm !== "" ? +l.lm / 100 : 1, note: l.note || "", user: true }));
-  }
-  function modelOf(p) {
-    if (p.model && String(p.model).startsWith("u-")) {
-      const u = userModel(p.model);
-      if (u) return u;
-    }
-    const m = MODEL[p.model] || MODELS[0];
-    if (m.custom) return { ...m, lm: p.cLm, rw: p.cRw, rh: p.cRh, name: p.cName || m.name };
-    return m;
-  }
-  function lensesFor(m) {
-    const F = m.fam ? FAM[m.fam] : null, ks = bodyKeys(m);
-    let ls = F ? F.lenses : [];
-    if (m.noBig) ls = ls.filter((l) => !l.big);
-    ls = ls.filter((l) => !(l.no && l.no.some((k) => ks.includes(k))) && !(F.strict && l.tr && !l.tr[m.tc || "WU"]));
-    return [...ls, ...userLenses(), CUSTOM_LENS];
-  }
-  function lensOf(p) {
-    const m = modelOf(p);
-    const ls = lensesFor(m);
-    return ls.find((l) => l.id === p.lens) || ls.find((l) => l.id === defaultLens(m)) || ls[0];
-  }
-  function lensRangeFor(l, m, p) {
-    if (l.custom) return [Math.min(p.cMin, p.cMax), Math.max(p.cMin, p.cMax)];
-    if (l.tr) {
-      const c = m.tc || "WU";
-      let r = l.tr[c];
-      if (!r) r = l.tr.WU.map((v) => +(v * 0.95).toFixed(2));
-      return r;
-    }
-    return [l.min, l.max];
-  }
-  function lensRange(p) {
-    return lensRangeFor(lensOf(p), modelOf(p), p);
-  }
-  function defaultLens(m) {
-    const ls = lensesFor(m);
-    let best = ls[0], bd = 1e9;
-    for (const l of ls) {
-      if (l.custom) continue;
-      const [a, b] = lensRangeFor(l, m, {});
-      const d = Math.abs((a + b) / 2 - 1.7);
-      if (d < bd) {
-        bd = d;
-        best = l;
-      }
-    }
-    return best.id;
-  }
+
+  // src/main.js
+  var $ = (s, r = document) => r.querySelector(s);
+  var el = (t, c, h) => {
+    const e = document.createElement(t);
+    if (c) e.className = c;
+    if (h != null) e.innerHTML = h;
+    return e;
+  };
+  var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var COLORS = ["#E8873A", "#3E8FD8", "#3FB27F", "#C55BC4", "#D9C14A", "#E05A5A", "#5BC7C7", "#9C7CE8"];
   var PT = {
     standing: { g: "Audience", label: "Standing adult", h: 1.75, r: 0.22 },
@@ -1010,7 +1035,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var uid = (p) => p + (uidN++).toString(36) + Math.random().toString(36).slice(2, 5);
   function newProjector(over = {}) {
     const m = MODEL[over.model] || MODEL["barco-udx-4k32"];
-    return Object.assign({ id: uid("p"), name: "P" + (S ? S.projectors.length + 1 : 1), model: m.id, lens: defaultLens(m), zoom: 0.5, x: 5, z: 12, h: 3.2, yaw: 0, pitch: 0, roll: 0, shiftV: restShift(m, lensesFor(m).find((l) => l.id === defaultLens(m))), shiftH: 0, content: "native", out: 100, on: true, target: "auto", cLm: 1e4, cRw: 1920, cRh: 1200, cMin: 1.2, cMax: 1.8, cName: "My projector", cLensName: "My lens", lvl: "floor", autoMount: false, img: null, cost: null, ks: false, color: COLORS[(S ? S.projectors.length : 0) % COLORS.length] }, over);
+    return Object.assign({ id: uid("p"), name: "P" + (S ? S.projectors.length + 1 : 1), model: m.id, lens: defaultLens2(m), zoom: 0.5, x: 5, z: 12, h: 3.2, yaw: 0, pitch: 0, roll: 0, shiftV: restShift(m, lensesFor2(m).find((l) => l.id === defaultLens2(m))), shiftH: 0, content: "native", out: 100, on: true, target: "auto", cLm: 1e4, cRw: 1920, cRh: 1200, cMin: 1.2, cMax: 1.8, cName: "My projector", cLensName: "My lens", lvl: "floor", autoMount: false, img: null, cost: null, ks: false, color: COLORS[(S ? S.projectors.length : 0) % COLORS.length] }, over);
   }
   function newScreen(over = {}) {
     return Object.assign({ id: uid("s"), name: "Screen " + (S ? S.screens.length + 1 : 1), type: "flat", w: 6, h: 3.375, aspect: "16:9", x: 5, z: 0.15, elev: 0.5, yaw: 0, tilt: 0, R: 8, convex: false, bend: "h", gain: 1, cost: null }, over);
@@ -2130,7 +2155,7 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var stats = { scr: {}, proj: {}, warn: [] };
   function prep() {
     return S.projectors.map((p, k) => {
-      const m = modelOf(p), lens = lensOf(p), [a, b] = lensRange(p);
+      const m = modelOf2(p), lens = lensOf2(p), [a, b] = lensRange2(p);
       const tr = a + (b - a) * clamp(p.zoom, 0, 1);
       const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
       const ca = p.content === "native" ? asp : aspectVal(p.content) || asp;
@@ -3475,7 +3500,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     })]);
     const list = el("div", "list");
     S.projectors.forEach((p2) => {
-      const m2 = modelOf(p2);
+      const m2 = modelOf2(p2);
       const it = el("button", "item");
       it.type = "button";
       it.setAttribute("aria-current", S.sel && S.sel.id === p2.id ? "true" : "false");
@@ -3495,7 +3520,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     panel.append(s);
     const p = S.sel && S.sel.kind === "proj" && S.projectors.find((x) => x.id === S.sel.id);
     if (!p) return;
-    const m = modelOf(p), lens = lensOf(p);
+    const m = modelOf2(p), lens = lensOf2(p);
     const e = sec(p.name, [btn("Duplicate", () => {
       const c = JSON.parse(JSON.stringify(p));
       c.id = uid("p");
@@ -3534,9 +3559,9 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     g.append(fld("Name", nm), fld("Colour", cl));
     g.append(fld(`Cost (${S.currency || "$"}, optional)`, costIn(p)));
     g.append(fld("Make & model", sel(p, "model", modelOptions(), { on: "obj", after: () => {
-      const mm = modelOf(p);
-      p.lens = defaultLens(mm);
-      p.shiftV = restShift(mm, lensOf(p));
+      const mm = modelOf2(p);
+      p.lens = defaultLens2(mm);
+      p.shiftV = restShift(mm, lensOf2(p));
       p.shiftH = 0;
       render();
     } }), { wide: true }));
@@ -3570,12 +3595,12 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       }));
       g.append(sv);
     }
-    const lensOpts = lensesFor(m).map((l) => {
+    const lensOpts = lensesFor2(m).map((l) => {
       const [a, b] = lensRangeFor(l, m, p);
       return [l.id, l.custom ? l.name : `${l.name}${l.tr ? ` → ${a === b ? a : a + "–" + b}:1 on this chip` : ""}`];
     });
     g.append(fld("Lens", sel(p, "lens", lensOpts, { after: () => {
-      p.shiftV = restShift(modelOf(p), lensOf(p));
+      p.shiftV = restShift(modelOf2(p), lensOf2(p));
       p.shiftH = 0;
       render();
     } }), { wide: true }));
@@ -3645,12 +3670,12 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     g2.append(fld("Yaw °", num(p, "yaw", { kind: "n", step: 0.5, min: -360, max: 360 })), fld("Pitch °", num(p, "pitch", { kind: "n", step: 0.5, min: -90, max: 90 })), fld("Roll °", roll));
     const ss = shiftSpec(m, lens), vr = ss ? ss.v : [-150, 150], hr = ss ? ss.hr : [-100, 100];
     const shV = num(p, "shiftV", { kind: "n", step: 1, min: vr[0], max: vr[1], onClamp: () => flashShift(p), after: () => {
-      if (clampShift(p, "v")) {
+      if (clampShift2(p, "v")) {
         shV.value = p.shiftV;
         flashShift(p);
       }
     } }), shH = num(p, "shiftH", { kind: "n", step: 1, min: hr[0], max: hr[1], onClamp: () => flashShift(p), after: () => {
-      if (clampShift(p, "h")) {
+      if (clampShift2(p, "h")) {
         shH.value = p.shiftH;
         flashShift(p);
       }
@@ -3713,10 +3738,10 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       if (!b) return;
       p.model = b.dataset.useModel;
       p.lens = b.dataset.useLens;
-      p.shiftV = restShift(modelOf(p), lensOf(p));
+      p.shiftV = restShift(modelOf2(p), lensOf2(p));
       p.shiftH = 0;
       fitProj(p, "fill");
-      toast(`${p.name}: ${modelOf(p).name} with ${lensOf(p).name.split(" (")[0]}, aimed and zoomed to fill.`);
+      toast(`${p.name}: ${modelOf2(p).name} with ${lensOf2(p).name.split(" (")[0]}, aimed and zoomed to fill.`);
     });
     const dm = sec("Dimensions");
     dm.append(el("p", "note", "All measurements are taken from the center of the projector body. Distances run along the floor plan: square to each screen face, and straight to the walls. Left and right of a screen centre are as seen facing the screen. Height is above the floor, not the stage deck."));
@@ -3790,14 +3815,14 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
   }
   function lensSuggest(p, s) {
-    const m = modelOf(p), dist = screenWorld(s, 0.5, 0.5).p.distanceTo(lensPos(p)), need = needFor(m, p, s, dist);
+    const m = modelOf2(p), dist = screenWorld(s, 0.5, 0.5).p.distanceTo(lensPos(p)), need = needFor(m, p, s, dist);
     const lname = (l, r) => {
       const n = esc(l.name.split(" (")[0]);
       return /:1/.test(n) ? n : `${n} (${r[0] === r[1] ? r[0] : r[0] + "–" + r[1]}:1)`;
     };
     const useBtn = (mid, lid, t) => `<button type="button" class="btn sm" data-use-model="${esc(mid)}" data-use-lens="${esc(lid)}">${t}</button>`;
     let h = `<p class="note">At ${fmtLen(dist)} from ${esc(s.name)}, filling it needs <b class="mono">${need.toFixed(2)}:1</b>.</p>`;
-    const own = lensesFor(m).filter((l) => !l.custom).map((l) => ({ l, r: lensRangeFor(l, m, p) }));
+    const own = lensesFor2(m).filter((l) => !l.custom).map((l) => ({ l, r: lensRangeFor(l, m, p) }));
     const fits = own.filter((o) => reaches(o.r, need));
     if (fits.length) return h + `<p class="note">Lenses for the ${esc(m.name)} that reach it from here:</p><div class="row">${fits.map((o) => useBtn(m.id, o.l.id, `${o.l.id === p.lens ? "✓ " : ""}${esc(o.l.name.split(" (")[0])}`)).join("")}</div>`;
     const k = dist / need;
@@ -3818,7 +3843,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
         if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
         const nc = needFor(c, p, s, dist);
         let best = null, bs = Infinity;
-        for (const l of lensesFor(c)) {
+        for (const l of lensesFor2(c)) {
           if (l.custom || l.user) continue;
           const r = lensRangeFor(l, c, p);
           if (!reaches(r, nc)) continue;
@@ -3866,7 +3891,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       p.yaw = +(Math.atan2(nh.x, nh.z) / D2R).toFixed(2);
       p.pitch = 0;
       p.shiftH = 0;
-      p.shiftV = restShift(modelOf(p), lensOf(p));
+      p.shiftV = restShift(modelOf2(p), lensOf2(p));
       const q = prep().find((x) => x.p === p);
       const D = Math.max(chordOf(s) / q.Wc, chordHOf(s) / q.Hc);
       const B = projBasis(p);
@@ -3874,7 +3899,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       p.x = +L.x.toFixed(3);
       p.z = +L.z.toFixed(3);
       p.h = +(L.y - baseAt(L.x, L.z, p.lvl)).toFixed(3);
-      if (p.h < 0) toast(`Level, ${p.name} would need its lens ${fmtLen(-p.h)} below the floor. ${mountOK(orientOf(modelOf(p)), "ceiling") ? "Set Mounting to Ceiling" : "Pick a projector that can hang upside down"} or use a smaller image.`);
+      if (p.h < 0) toast(`Level, ${p.name} would need its lens ${fmtLen(-p.h)} below the floor. ${mountOK(orientOf(modelOf2(p)), "ceiling") ? "Set Mounting to Ceiling" : "Pick a projector that can hang upside down"} or use a smaller image.`);
       changed("obj");
       render();
       return;
@@ -3884,7 +3909,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       const d = c.clone().sub(L);
       p.yaw = +(Math.atan2(-d.x, -d.z) / D2R).toFixed(2);
       p.pitch = +(Math.atan2(d.y, Math.hypot(d.x, d.z)) / D2R).toFixed(2);
-      const ss = shiftSpec(modelOf(p), lensOf(p));
+      const ss = shiftSpec(modelOf2(p), lensOf2(p));
       p.shiftV = ss ? clamp(0, ss.v[0], ss.v[1]) : 0;
       p.shiftH = 0;
     }
@@ -3905,7 +3930,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
         p.h = +(nl.y - groundY(nl.x, nl.z)).toFixed(3);
       } else {
         const tr = dist / (mode === "fill" ? qf : qi);
-        const [a, b] = lensRange(p);
+        const [a, b] = lensRange2(p);
         if (b > a) p.zoom = clamp((tr - a) / (b - a), 0, 1);
         if (tr < a - 1e-3 || tr > b + 1e-3) toast(`Needs throw ratio ${tr.toFixed(2)}:1; this lens covers ${a}–${b}:1. See lens suggestions below.`);
       }
@@ -5163,7 +5188,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       const r = el("div", "row");
       if (cp) r.append(btn("Use on " + cp.name, () => {
         cp.model = u.id;
-        cp.lens = defaultLens(modelOf(cp));
+        cp.lens = defaultLens2(modelOf2(cp));
         changed("obj");
         setTab("proj");
       }));
@@ -5253,7 +5278,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       const r = el("div", "row");
       r.append(btn("Copy list", () => copyText(ta.value)), btn("Add from text above", () => {
         try {
-          const n = mergeLib(JSON.parse(ta.value));
+          const n = mergeLib2(JSON.parse(ta.value));
           $("#modal").hidden = true;
           changed("obj");
           render();
@@ -5331,7 +5356,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     document.querySelectorAll(`[data-ro="${k}"]`).forEach((e) => e.innerHTML = html);
   }
   function shiftState(p) {
-    const ss = shiftSpec(modelOf(p), lensOf(p));
+    const ss = shiftSpec(modelOf2(p), lensOf2(p));
     if (!ss || ss.fixed) return null;
     const u = shiftUse(ss, p.shiftV, p.shiftH);
     return { ss, ...u, max: u.f >= 0.995, over: u.f > 1.005 };
@@ -5659,7 +5684,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     save();
   });
   function projBody(p) {
-    return modelOf(p).lm >= 2e4 ? [0.75, 0.42, 1] : [0.5, 0.22, 0.55];
+    return modelOf2(p).lm >= 2e4 ? [0.75, 0.42, 1] : [0.5, 0.22, 0.55];
   }
   var MOUNTS = [["table", "Table / floor (upright)", 0], ["ceiling", "Ceiling (upside down)", 180], ["portL", "Portrait, top to the left", 90], ["portR", "Portrait, top to the right", -90]];
   var wrap180 = (a) => {
@@ -5679,7 +5704,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     p.roll = +wrap180(to + wrap180((+p.roll || 0) - cur)).toFixed(2);
   }
   function pickMount(p) {
-    const m = modelOf(p), o = orientOf(m), s = targetScreen(p);
+    const m = modelOf2(p), o = orientOf(m), s = targetScreen(p);
     if (!s) return { k: mountOf(p) };
     const c = screenWorld(s, 0.5, 0.5).p, L = lensPos(p), d = c.clone().sub(L);
     let note = "";
@@ -6872,7 +6897,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         if (pk.kind === "proj") {
           const p = S.projectors.find((x) => x.id === pk.id);
           if (!p) return;
-          name = `${p.name} (${modelOf(p).name})`;
+          name = `${p.name} (${modelOf2(p).name})`;
           cat = "Projectors";
         } else {
           const i = S.people.findIndex((x) => x.id === pk.id);
@@ -7090,8 +7115,8 @@ ${vis.join("\n")}
     p.pitch = +(Math.atan2(d.y, Math.hypot(d.x, d.z)) / D2R).toFixed(2);
   }
   function zoomForWidth(p, width, dist) {
-    const m = modelOf(p);
-    const [a, b] = lensRange(p);
+    const m = modelOf2(p);
+    const [a, b] = lensRange2(p);
     const tr = dist / width;
     p.zoom = b > a ? clamp((tr - a) / (b - a), 0, 1) : 0;
   }
@@ -7185,7 +7210,7 @@ ${vis.join("\n")}
         aimAt(p, t);
         const q = prep().find((x) => x.p === p);
         const dist = lensPos(p).distanceTo(t);
-        const [a, b] = lensRange(p);
+        const [a, b] = lensRange2(p);
         const tr = dist / Math.max(sc.w / (q.Wc / q.W1), sc.h / (q.Hc / q.W1));
         p.zoom = clamp((tr - a) / (b - a), 0, 1);
       });
@@ -7238,7 +7263,7 @@ ${vis.join("\n")}
     const q = prep().find((x) => x.p === p);
     const dist = lensPos(p).distanceTo(c);
     const tr = dist / Math.max(chordOf(s) / (q.Wc / q.W1), chordHOf(s) / (q.Hc / q.W1));
-    const [a, b] = lensRange(p);
+    const [a, b] = lensRange2(p);
     p.zoom = clamp((tr - a) / (b - a), 0, 1);
   }
   var u1 = () => S.units === "ft" ? "3 ft" : "1 m";
@@ -7434,7 +7459,7 @@ ${vis.join("\n")}
       }
       const need = needFor(m, probe, sc, dist), req = wzLumens(sc, S.target, m, probe.content);
       let best = null;
-      for (const l of lensesFor(m)) {
+      for (const l of lensesFor2(m)) {
         if (l.custom || l.user) continue;
         const r = lensRangeFor(l, m, probe), lm = m.lm * (l.lm || 1);
         if (lm < req) continue;
@@ -7858,7 +7883,7 @@ ${vis.join("\n")}
   }
   function afterLoad() {
     setTimeout(loadContent, 0);
-    mergeLib(S.lib);
+    mergeLib2(S.lib);
     S.th = Object.assign(thDefaults(), S.th || {});
     S.model = Object.assign(modelDefaults(), S.model || {});
     S.look = Object.assign(lookDefaults(), S.look || {});
@@ -7916,7 +7941,7 @@ ${vis.join("\n")}
   setS(load());
   var freshVisit = !S;
   if (S) {
-    mergeLib(S.lib);
+    mergeLib2(S.lib);
     S.th = Object.assign(thDefaults(), S.th || {});
     S.model = Object.assign(modelDefaults(), S.model || {});
     S.look = Object.assign(lookDefaults(), S.look || {});
