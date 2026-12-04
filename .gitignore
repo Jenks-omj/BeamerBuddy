@@ -1,0 +1,4 @@
+tests/parity/fixtures/
+node_modules/
+build/
+.superpowers/
