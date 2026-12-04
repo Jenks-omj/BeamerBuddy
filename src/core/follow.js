@@ -228,11 +228,12 @@ export function follow(input, opts = {}) {
   }
   return { kind: 'none', reason: r.reason };
 }
-/* inside the venue's floor plan, between its floor and ceiling */
+/* inside the venue's floor plan, between its floor and ceiling, and clear of walls where the input says how */
 function inVenue(input, L) {
   const B = input.bounds;
   if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return false;
-  return L.y >= input.floorAt(L.x, L.z) - EPS && L.y <= input.ceilAt(L.x, L.z) + EPS;
+  if (L.y < input.floorAt(L.x, L.z) - EPS || L.y > input.ceilAt(L.x, L.z) + EPS) return false;
+  return !input.clear || input.clear(L);
 }
 /* is an in-place result comfortable: 10% of the zoom range and of the shift range left spare */
 function roomy(input, r) {

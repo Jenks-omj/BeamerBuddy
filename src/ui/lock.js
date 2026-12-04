@@ -6,6 +6,7 @@ import { shiftSpec } from '../core/catalog/shift.js';
 import { follow, placeFor, reasonText } from '../core/follow.js';
 import { v3 } from '../core/vec3.js';
 import { prep } from '../scene/compute.js';
+import { projClear } from '../scene/collide.js';
 import { HF, MODELGEO } from '../scene/model.js';
 import { baseAt, chordHOf, chordOf, lensPos, screenMatrix, screenWorld, siteDims, thG } from '../scene/geometry.js';
 import { fmtLen, lensOf, modelOf, toD } from '../state/bound.js';
@@ -59,6 +60,7 @@ export function lockInput(p, s) {
     floorAt: (x, z) => baseAt(x, z, p.lvl),
     ceilAt,
     bounds: { x0: 0, x1: W, z0: 0, z1: L },
+    clear: p.pastWalls ? null : (P) => projClear(P, mid.p),
   };
 }
 /* the screen's shape and place and the projector's own spec: a change to any of these re-runs it. Lock settings re-run

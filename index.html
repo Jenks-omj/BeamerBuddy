@@ -9540,6 +9540,14 @@ textarea.notes {
     if (insideMesh(P[4])) return `${n} is inside a wall or behind one.` + HINT;
     return null;
   }
+  function projClear(L, c) {
+    if (!hasMesh()) return true;
+    const o = V(L.x, L.y, L.z);
+    if (probes(o).some((p) => p.t < PROJ_CLR)) return false;
+    const d = V(c.x - L.x, c.y - L.y, c.z - L.z), len = d.length();
+    if (len < 0.1) return true;
+    return !bvhTrace(L.x, L.y, L.z, d.x, d.y, d.z, 1e-6, 1 - 0.05 / len, true);
+  }
 
   // src/core/suggest.js
   var SUG_TOL = 0.01;
@@ -11770,7 +11778,8 @@ textarea.notes {
   function inVenue(input, L) {
     const B = input.bounds;
     if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return false;
-    return L.y >= input.floorAt(L.x, L.z) - EPS && L.y <= input.ceilAt(L.x, L.z) + EPS;
+    if (L.y < input.floorAt(L.x, L.z) - EPS || L.y > input.ceilAt(L.x, L.z) + EPS) return false;
+    return !input.clear || input.clear(L);
   }
   function roomy(input, r) {
     const [a, b] = input.range, ss = input.ss;
@@ -11893,7 +11902,8 @@ textarea.notes {
       lock: p.lock,
       floorAt: (x, z) => baseAt(x, z, p.lvl),
       ceilAt,
-      bounds: { x0: 0, x1: W, z0: 0, z1: L }
+      bounds: { x0: 0, x1: W, z0: 0, z1: L },
+      clear: p.pastWalls ? null : (P) => projClear(P, mid.p)
     };
   }
   function sigOf(p, s) {

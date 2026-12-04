@@ -223,3 +223,15 @@ test('no spot in the venue works: the reason is space, not the lens', () => {
   assert.equal(r.kind, 'none');
   assert.equal(r.reason, 'space');
 });
+
+test('moves never land where clear() says no', () => {
+  const I = { ...inp({ dz: -6 }), clear: (L) => L.x <= 5 };
+  const r = follow(I);
+  assert.ok(r.kind !== 'move' || r.L.x <= 5 + 1e-9);
+  assert.ok(r.kind === 'none' || allCovered(I, r));
+});
+
+test('placeFor respects clear()', () => {
+  const P = placeFor({ ...inp(), clear: (L) => L.z <= 6 });
+  assert.ok(P.L.z <= 6 + 1e-9);
+});
