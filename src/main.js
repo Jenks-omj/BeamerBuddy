@@ -25,45 +25,53 @@ import { initOptionsPanel, saveOption } from './ui/panels/options.js';
 import { closeSheet, initProposal, openSheet } from './ui/panels/proposal.js';
 import { initWizard, openWizard } from './ui/wizard.js';
 
-/* ============================== CATALOG ============================== */
-
-/* ============================== STATE ============================== */
-/* S (the live plan) lives in state/live.js */
-
-initThree();
-
-initContent();
-initLook();
-
-/* ============================== FORMATTING ============================== */
-
-initPanel();
-
+/* Start-up. Each init*() sets up one part of the page (DOM listeners, three.js objects). They run in the order the
+   original single-file app ran them, which some of them depend on: keep it. */
+initThree(); // renderer, scene, cameras, orbit controls
+initContent(); // content-preview textures and uniforms (before the look: its materials use them)
+initLook(); // shared venue materials
+initPanel(); // side panel and tabs
 initCrowds();
-
 initOptionsPanel();
 initProposal();
-
-initCamera();
-
+initCamera(); // picking, dragging, view toolbar
 initDimensions();
 initGuides();
 initMeasure();
-
-initLoop();
-
+initLoop(); // keyboard walking
 initZip();
-initCollada();
-
-initHelp();
+initCollada(); // Export to SketchUp button
+initHelp(); // the ? pop-up
 initWizard();
-/* ============================== SAVE / LOAD ============================== */
+initHeader(); // top bar: Save / load, Reset, examples, units, Show mode
 
-initHeader();
 /* ============================== BOOT ============================== */
-loadLib();setS(load());export const freshVisit=!S;if(S){mergeLib(S.lib);withDefaults(S);restoreModel();}else{preset('gallery');}
-S.units='ft';/* the app always opens in feet; the m / ft switch still changes it for the session */
-{const t=loadTab();if(t)setTabValue(t);}
-resize();syncHeader();buildSurfaces();buildObjects();compute();loadContent();setCam('orbit');setTab(tab);dirty.surf=dirty.objs=false;dirty.compute=false;
+loadLib();
+setS(load());
+const freshVisit = !S;
+if (S) {
+  mergeLib(S.lib);
+  withDefaults(S);
+  restoreModel();
+} else {
+  preset('gallery');
+}
+S.units = 'ft'; /* the app always opens in feet; the m / ft switch still changes it for the session */
+{
+  const t = loadTab();
+  if (t) setTabValue(t);
+}
+resize();
+syncHeader();
+buildSurfaces();
+buildObjects();
+compute();
+loadContent();
+setCam('orbit');
+setTab(tab);
+dirty.surf = dirty.objs = false;
+dirty.compute = false;
 loop();
-if(freshVisit){if(!wizardSeen())openWizard();}
+if (freshVisit) {
+  if (!wizardSeen()) openWizard();
+}

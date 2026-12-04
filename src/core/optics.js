@@ -14,15 +14,55 @@ import { clamp } from './units.js';
  * square metre of image at 1 m, un/vn edge falloff and its normalising factor.
  */
 export function projectorOptics(p, k, ctx) {
-  const m = ctx.model, lens = ctx.lens, [a, b] = ctx.range;
-  const tr = a + (b - a) * clamp(p.zoom, 0, 1);
-  const asp = m.rw / m.rh, W1 = 1 / tr, H1 = W1 / asp;
-  const ca = ctx.contentAspect || asp;
-  let Wc, Hc;
-  if (ca >= asp) { Wc = W1; Hc = W1 / ca; } else { Hc = H1; Wc = H1 * ca; }
-  const cx = p.shiftH / 100 * W1, cy = p.shiftV / 100 * H1;
-  const L = ctx.L, B = ctx.basis;
-  const lm = m.lm * (lens.lm || 1) * p.out / 100 * ctx.derate / 100;
-  const un = ctx.uniformity / 100;
-  return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
+  const m = ctx.model,
+    lens = ctx.lens,
+    [minThrow, maxThrow] = ctx.range;
+  // zoom 0 is the short end of the lens, 1 the long end
+  const throwRatio = minThrow + (maxThrow - minThrow) * clamp(p.zoom, 0, 1);
+  // the picture per metre of throw: width = 1 / throw ratio, height from the chip's own shape
+  const chipAspect = m.rw / m.rh,
+    imageWidthAt1m = 1 / throwRatio,
+    imageHeightAt1m = imageWidthAt1m / chipAspect;
+  // the content fills the chip's width (letterboxed) or its height (pillarboxed)
+  const contentAspect = ctx.contentAspect || chipAspect;
+  let contentWidthAt1m, contentHeightAt1m;
+  if (contentAspect >= chipAspect) {
+    contentWidthAt1m = imageWidthAt1m;
+    contentHeightAt1m = imageWidthAt1m / contentAspect;
+  } else {
+    contentHeightAt1m = imageHeightAt1m;
+    contentWidthAt1m = imageHeightAt1m * contentAspect;
+  }
+  // lens shift moves the picture by a percentage of its own width / height
+  const shiftOffsetX = (p.shiftH / 100) * imageWidthAt1m,
+    shiftOffsetY = (p.shiftV / 100) * imageHeightAt1m;
+  const L = ctx.L,
+    B = ctx.basis;
+  // rated lumens × the lens's own factor × light output % × the derate (calibration, ageing)
+  const lumensOut = (((m.lm * (lens.lm || 1) * p.out) / 100) * ctx.derate) / 100;
+  const uniformity = ctx.uniformity / 100;
+  return {
+    p,
+    k,
+    m,
+    lens,
+    a: minThrow,
+    b: maxThrow,
+    tr: throwRatio,
+    asp: chipAspect,
+    W1: imageWidthAt1m,
+    H1: imageHeightAt1m,
+    Wc: contentWidthAt1m,
+    Hc: contentHeightAt1m,
+    cx: shiftOffsetX,
+    cy: shiftOffsetY,
+    L,
+    ...B,
+    lm: lumensOut,
+    lmContent: (lumensOut * (contentWidthAt1m * contentHeightAt1m)) / (imageWidthAt1m * imageHeightAt1m),
+    sigma: lumensOut / (imageWidthAt1m * imageHeightAt1m),
+    un: uniformity,
+    vn: 1 / (1 - (1 - uniformity) / 3),
+    on: p.on !== false,
+  };
 }

@@ -1,5 +1,5 @@
 // Units and number formatting for the figures people read: lengths in metres or feet, brightness in nits,
-// foot-lamberts or lux. Pure: no page, no three.js.
+// foot-lamberts or lux. Pure: no page, no three.js. The figures formatted here are planning estimates.
 
 export const FT = 3.28084;
 export const PI = Math.PI;

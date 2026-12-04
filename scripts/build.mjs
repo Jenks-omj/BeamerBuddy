@@ -22,13 +22,22 @@ export async function build({ debug = false, write = true, outFile } = {}) {
     },
   };
   const res = await esbuild.build({
-    entryPoints: [entry], bundle: true, format: 'iife', target: 'es2020', minify: false,
-    charset: 'utf8', legalComments: 'inline', write: false, plugins: [debugPlugin], logLevel: 'silent',
+    entryPoints: [entry],
+    bundle: true,
+    format: 'iife',
+    target: 'es2020',
+    minify: false,
+    charset: 'utf8',
+    legalComments: 'inline',
+    write: false,
+    plugins: [debugPlugin],
+    logLevel: 'silent',
   });
   const js = res.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
   const css = await readFile(join(ROOT, 'src/styles.css'), 'utf8');
   const tpl = await readFile(join(ROOT, 'src/index.html'), 'utf8');
-  if (!tpl.includes('<!--STYLES-->') || !tpl.includes('<!--SCRIPT-->')) throw new Error('src/index.html markers missing');
+  if (!tpl.includes('<!--STYLES-->') || !tpl.includes('<!--SCRIPT-->'))
+    throw new Error('src/index.html markers missing');
   const html = tpl
     .replace(/^(<!doctype html>\n)/i, `$1${BANNER}\n`)
     .replace('<!--STYLES-->\n', () => css)

@@ -1,0 +1,6 @@
+tests/parity/golden/
+tests/parity/fixtures/
+build/
+node_modules/
+index.html
+package-lock.json

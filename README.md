@@ -43,9 +43,12 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
 The live version is at **https://jenks-omj.github.io/BeamerBuddy/** (the banner above links there). GitHub Pages
 rebuilds it from `main` on every push, so the link always opens the latest version.
 
-It is a single file, so you can also open `index.html` straight from a copy of the repository in a modern browser.
+It is a single file, so you can also open `index.html` straight from a copy of the repository, or a downloaded copy,
+in a modern browser: double-click it. Nothing to install.
 
 An internet connection is needed: three.js and fonts load from public CDNs.
+
+`index.html` is built from the code in `src/`. To change the app, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Notes
 

@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MODELS, MODEL, FAM, orientOf } from '../../src/core/catalog/projectors.js';
-import { userLenses, userModel, modelOf, lensesFor, lensOf, lensRangeFor, defaultLens, mergeLib } from '../../src/core/catalog/library.js';
+import {
+  userLenses,
+  userModel,
+  modelOf,
+  lensesFor,
+  lensOf,
+  lensRangeFor,
+  defaultLens,
+  mergeLib,
+} from '../../src/core/catalog/library.js';
 
 const emptyLib = () => ({ projectors: [], lenses: [] });
 
@@ -10,7 +19,8 @@ test('every catalog projector has the basics, and ids are unique', () => {
   for (const m of MODELS) {
     assert.ok(m.id && m.mfr && m.name, JSON.stringify(m).slice(0, 80));
     assert.ok(m.lm > 0 && m.rw > 0 && m.rh > 0, m.id);
-    assert.ok(!ids.has(m.id), 'duplicate ' + m.id); ids.add(m.id);
+    assert.ok(!ids.has(m.id), 'duplicate ' + m.id);
+    ids.add(m.id);
   }
 });
 
@@ -32,7 +42,10 @@ test('a lens with throw tables but none for this chip class falls back to WU × 
 test('my lenses: range sorted, brightness % becomes a factor', () => {
   const lib = { projectors: [], lenses: [{ id: 'ul-1', name: 'X', min: 2, max: 1, lm: 90 }] };
   const [l] = userLenses(lib);
-  assert.equal(l.min, 1); assert.equal(l.max, 2); assert.equal(l.lm, 0.9); assert.equal(l.name, 'My lens: X');
+  assert.equal(l.min, 1);
+  assert.equal(l.max, 2);
+  assert.equal(l.lm, 0.9);
+  assert.equal(l.name, 'My lens: X');
 });
 
 test('my projectors are found by id; an unknown id falls back to the first catalog model', () => {
@@ -44,8 +57,10 @@ test('my projectors are found by id; an unknown id falls back to the first catal
 
 test('lens lists end with my lenses and the custom lens; defaultLens picks a catalog lens', () => {
   const lib = { projectors: [], lenses: [{ id: 'ul-1', name: 'X', min: 1, max: 2 }] };
-  const m = MODELS[0], ls = lensesFor(m, lib);
-  assert.equal(ls.at(-1).custom, true); assert.equal(ls.at(-2).id, 'ul-1');
+  const m = MODELS[0],
+    ls = lensesFor(m, lib);
+  assert.equal(ls.at(-1).custom, true);
+  assert.equal(ls.at(-2).id, 'ul-1');
   const d = defaultLens(m, lib);
   assert.ok(!ls.find((l) => l.id === d).custom);
   assert.equal(lensOf({ model: m.id, lens: 'nope' }, lib).id, d);
@@ -53,7 +68,10 @@ test('lens lists end with my lenses and the custom lens; defaultLens picks a cat
 
 test('mergeLib adds new items once and gives missing ids', () => {
   const lib = emptyLib();
-  assert.equal(mergeLib(lib, { projectors: [{ name: 'A' }], lenses: [{ id: 'ul-x', name: 'L' }] }, () => 0.5), 2);
+  assert.equal(
+    mergeLib(lib, { projectors: [{ name: 'A' }], lenses: [{ id: 'ul-x', name: 'L' }] }, () => 0.5),
+    2,
+  );
   assert.match(lib.projectors[0].id, /^u-/);
   assert.equal(mergeLib(lib, { lenses: [{ id: 'ul-x', name: 'L' }] }), 0);
   assert.equal(mergeLib(lib, null), 0);

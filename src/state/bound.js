@@ -9,7 +9,6 @@ export const fmtLum = (nits, E) => formatBrightness(nits, E, S.lumUnit);
 export const lumUnitLabel = () => (S.lumUnit === 'fl' ? 'fL' : S.lumUnit === 'lux' ? 'lx' : 'nits');
 export const fmtL = (nits, gain) => fmtLum(nits, luxFromNits(nits, gain));
 
-
 // ---- catalog, bound to My equipment
 import { LIB } from './live.js';
 import * as lib from '../core/catalog/library.js';

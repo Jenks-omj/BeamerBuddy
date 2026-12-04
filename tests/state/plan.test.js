@@ -22,8 +22,16 @@ test('a plan missing the theatre, model, look and risers gets the defaults', () 
 
 test("the plan's own values win over the defaults", () => {
   setS(undefined);
-  const o = withDefaults({ th: { stageW: 9 }, model: { gain: 0.3 }, look: { style: 'ghost' }, risers: [{ id: 'r1' }],
-    snap: false, guideText: false, dist: 'all', dimsV: 1 });
+  const o = withDefaults({
+    th: { stageW: 9 },
+    model: { gain: 0.3 },
+    look: { style: 'ghost' },
+    risers: [{ id: 'r1' }],
+    snap: false,
+    guideText: false,
+    dist: 'all',
+    dimsV: 1,
+  });
   assert.equal(o.th.stageW, 9);
   assert.equal(o.th.stageD, thDefaults().stageD);
   assert.equal(o.model.gain, 0.3);
@@ -45,7 +53,12 @@ test('old guide names lose their "(… from …)" suffix and duplicates are drop
 
 test('a fresh plan keeps the saved options, currency, proposal and look', () => {
   const look = { col: '#CBB89D', style: 'ghost' };
-  setS({ options: [{ id: 'o1' }], currency: '€', proposal: { by: 'Studio', for: '', notes: '', compare: false }, look });
+  setS({
+    options: [{ id: 'o1' }],
+    currency: '€',
+    proposal: { by: 'Studio', for: '', notes: '', compare: false },
+    look,
+  });
   const ns = freshState();
   assert.deepEqual(ns.options, [{ id: 'o1' }]);
   assert.equal(ns.currency, '€');
