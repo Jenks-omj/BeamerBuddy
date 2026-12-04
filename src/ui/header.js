@@ -11,6 +11,7 @@ import { help } from './help.js';
 import { dirty } from './loop.js';
 import { btn, render } from './panel.js';
 import { openWizard } from './wizard.js';
+import { resetFollowSigs } from './lock.js';
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initHeader() {
   $('#modal').addEventListener('click', (e) => {
@@ -162,6 +163,7 @@ export function syncHeader() {
   $('#beamBtn').setAttribute('aria-pressed', S.beams ? 'true' : 'false');
 }
 export function afterLoad() {
+  resetFollowSigs();
   setTimeout(loadContent, 0);
   mergeLib(S.lib);
   withDefaults(S);

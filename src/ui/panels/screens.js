@@ -75,6 +75,7 @@ export function renderScr() {
         S.screens = S.screens.filter((a) => a !== x);
         S.projectors.forEach((p) => {
           if (p.target === x.id) p.target = 'auto';
+          if (p.lock && p.lock.screen === x.id) p.lock = null;
         });
         S.sel = null;
         changed('surf');

@@ -192,3 +192,13 @@ test('placeFor: level, square, middle zoom, at the fill distance for tr 1.6', ()
 test('placeFor on a floor screen falls back to aiming', () => {
   assert.equal(placeFor(inp({ faceUp: true })).faceUp, true);
 });
+
+test('reasonText says why a locked projector no longer fills its screen', async () => {
+  const { reasonText } = await import('../../src/core/follow.js');
+  assert.equal(reasonText('throw', 15), "the lens can't zoom far enough");
+  assert.equal(reasonText('shift', 15), 'lens shift is out of range');
+  assert.equal(reasonText('angle', 12), 'it would have to point more than 12° off-square');
+  assert.equal(reasonText('space', 15), "there's no spot in the venue that works");
+  assert.equal(reasonText('behind', 15), 'the screen is behind it');
+  assert.equal(reasonText('nope', 15), 'unknown reason');
+});

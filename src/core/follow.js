@@ -300,3 +300,15 @@ export function placeFor(input) {
     .addScaledVector(Bs.u, -cy * D);
   return { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false };
 }
+/* why a locked projector no longer fills its screen, in words for the warning */
+export function reasonText(reason, maxOff) {
+  return (
+    {
+      throw: "the lens can't zoom far enough",
+      shift: 'lens shift is out of range',
+      angle: `it would have to point more than ${maxOff}° off-square`,
+      space: "there's no spot in the venue that works",
+      behind: 'the screen is behind it',
+    }[reason] || 'unknown reason'
+  );
+}

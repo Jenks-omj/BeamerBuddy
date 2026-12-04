@@ -11,6 +11,7 @@ import { camMode, drag, fastCam, personCam, updatePOV } from './camera.js';
 import { distLines, updateDistances } from './dimensions.js';
 import { $ } from './dom.js';
 import { updateLabels } from './labels.js';
+import { runFollows } from './lock.js';
 import { updateReadouts } from './readouts.js';
 export let lastT, FULL_PR;
 /* runs where this section ran before, in start-up order (called from main.js) */
@@ -113,6 +114,7 @@ export function loop() {
     lastQ = q;
     dirty.surf = true;
   }
+  if (dirty.surf || dirty.objs || dirty.compute) runFollows();
   if (dirty.surf) {
     const keep = S.quality;
     S.quality = q;
