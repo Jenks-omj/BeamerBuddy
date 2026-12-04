@@ -95,3 +95,125 @@ export function fitInPlace(input, pose, opts = {}) {
   }
   return { ok: false, reason: 'shift' };
 }
+
+/* ---------- the in-place follow: zoom, then shift, then the free tilt / pan ---------- */
+const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+const trOf = (input) => {
+  const [a, b] = input.range;
+  return a + (b - a) * Math.max(0, Math.min(1, input.zoom));
+};
+/* the aim with held axes applied: a held or set tilt fixes pitch, a held or set pan fixes yaw */
+function lockedAim(input, yaw, pitch) {
+  const k = input.lock;
+  return {
+    yaw: k.pan === 'free' ? yaw : k.panDeg,
+    pitch: k.tilt === 'free' ? pitch : k.tiltDeg,
+  };
+}
+/* Aim from L so the current shifted picture centre lands on the screen centre c. Only the free axes move; a few
+   Gauss-Newton steps on the centre's position in the view handle roll and lens offset. */
+export function aimAt(input, L) {
+  const free = [input.lock.pan === 'free', input.lock.tilt === 'free'];
+  const start = aimOf(input.c.clone().sub(L));
+  let { yaw, pitch } = lockedAim(input, start.yaw, start.pitch);
+  if (!free[0] && !free[1]) return { yaw, pitch };
+  const tr = trOf(input),
+    tx = input.shiftH / 100 / tr,
+    ty = input.shiftV / (100 * input.asp * tr);
+  const err = (y, p) => {
+    const q = toChip(input.c, L, basisOf(y, p, input.roll));
+    return q.front ? [q.x - tx, q.y - ty] : null;
+  };
+  const h = 1e-4;
+  for (let it = 0; it < 8; it++) {
+    const e = err(yaw, pitch);
+    if (!e || Math.hypot(e[0], e[1]) < 1e-9) break;
+    const cols = [];
+    if (free[0]) {
+      const e2 = err(yaw + h, pitch);
+      if (e2) cols.push(['yaw', [(e2[0] - e[0]) / h, (e2[1] - e[1]) / h]]);
+    }
+    if (free[1]) {
+      const e2 = err(yaw, pitch + h);
+      if (e2) cols.push(['pitch', [(e2[0] - e[0]) / h, (e2[1] - e[1]) / h]]);
+    }
+    if (!cols.length) break;
+    if (cols.length === 1) {
+      const [k, j] = cols[0],
+        jj = j[0] * j[0] + j[1] * j[1];
+      if (jj < 1e-12) break;
+      const step = -(j[0] * e[0] + j[1] * e[1]) / jj;
+      if (k === 'yaw') yaw += step;
+      else pitch += step;
+    } else {
+      const [a, c] = cols[0][1],
+        [b, d] = cols[1][1],
+        det = a * d - b * c;
+      if (Math.abs(det) < 1e-12) break;
+      yaw += -(d * e[0] - b * e[1]) / det;
+      pitch += -(-c * e[0] + a * e[1]) / det;
+    }
+    pitch = Math.max(-90, Math.min(90, pitch));
+  }
+  return { yaw, pitch };
+}
+/* try the in-place steps from lens position L; returns an adjust result or { reason } */
+function inPlace(input, L, opts) {
+  const n = input.n,
+    maxOff = input.lock.maxOff,
+    roll = input.roll;
+  const offOf = (a) => offSquare(basisOf(a.yaw, a.pitch, roll).f, n);
+  const okOff = (a) => opts.ignoreMaxOff || offOf(a) <= maxOff + 1e-9;
+  const done = (step, a, r) => ({
+    kind: 'adjust',
+    step,
+    zoom: r.zoom,
+    tr: r.tr,
+    shiftH: r.shiftH,
+    shiftV: r.shiftV,
+    yaw: a.yaw,
+    pitch: a.pitch,
+    off: offOf(a),
+  });
+  const base = lockedAim(input, input.yaw, input.pitch);
+  const turned = Math.abs(wrap(base.yaw - input.yaw)) > 1e-9 || Math.abs(base.pitch - input.pitch) > 1e-9;
+  let reason = 'angle';
+  if (okOff(base)) {
+    const pose = { L, roll, ...base };
+    const r1 = fitInPlace(input, pose, { pin: true });
+    if (r1.ok) return done(turned ? 'aim' : 'zoom', base, r1);
+    const r2 = fitInPlace(input, pose);
+    if (r2.ok) return done(turned ? 'aim' : 'shift', base, r2);
+    reason = r2.reason;
+  }
+  if (input.lock.pan !== 'free' && input.lock.tilt !== 'free') return { reason };
+  const T = aimAt(input, L);
+  let aim = T;
+  if (!okOff(T)) {
+    /* the closest aim to T inside the off-square cone, on the way from square-on (held axes kept) */
+    const S0 = aimOf(n.clone().negate()),
+      S = lockedAim(input, S0.yaw, S0.pitch);
+    if (!okOff(S)) return { reason: 'angle' };
+    const at = (t) => ({ yaw: S.yaw + wrap(T.yaw - S.yaw) * t, pitch: S.pitch + (T.pitch - S.pitch) * t });
+    let lo = 0,
+      hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const m = (lo + hi) / 2;
+      if (okOff(at(m))) lo = m;
+      else hi = m;
+    }
+    aim = at(lo);
+    reason = 'angle';
+  }
+  const r3 = fitInPlace(input, { L, roll, ...aim });
+  if (r3.ok) return done('aim', aim, r3);
+  return { reason: aim === T ? r3.reason : 'angle' };
+}
+/* The least disruptive change that refills the screen. opts.allowMove (default true) permits a move as a last resort;
+   opts.ignoreMaxOff lets "Lock here" accept an aim that is already past the off-square limit. */
+export function follow(input, opts = {}) {
+  const o = { allowMove: true, ignoreMaxOff: false, ...opts };
+  const r = inPlace(input, input.L, o);
+  if (r.kind) return r;
+  return { kind: 'none', reason: r.reason };
+}

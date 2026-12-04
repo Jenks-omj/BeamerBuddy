@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { v3 as v } from '../../src/core/vec3.js';
-import { basisOf, aimOf, fitInPlace } from '../../src/core/follow.js';
+import { basisOf, aimOf, fitInPlace, follow, toChip } from '../../src/core/follow.js';
 
 const SS = { base: 0, v: [-50, 50], hr: [-20, 20], h: 20, env: 'rect', circ: null, fixed: false };
 
@@ -90,4 +90,66 @@ test('fixed lens and fixed shift do not divide by zero', () => {
 
 test('screen behind the lens fails with reason behind', () => {
   assert.equal(fitInPlace(inp(), { ...P0, yaw: 180 }).reason, 'behind');
+});
+
+/* every sample point inside the content rectangle at the result's pose, zoom and shift */
+function allCovered(input, r) {
+  const B = basisOf(r.yaw, r.pitch, input.roll),
+    L = r.L || input.L,
+    [a, b] = input.range,
+    tr = a + (b - a) * r.zoom;
+  return input.pts.every((P) => {
+    const q = toChip(P, L, B);
+    return (
+      q.front &&
+      Math.abs(q.x * tr - r.shiftH / 100) <= input.kw / 2 + 1e-6 &&
+      Math.abs(q.y * tr - r.shiftV / (100 * input.asp)) <= input.kh / 2 + 1e-6
+    );
+  });
+}
+
+test('small screen nudge: projector stays put, zoom/shift only', () => {
+  const r = follow(inp({ dx: 0.3 }));
+  assert.equal(r.kind, 'adjust');
+  assert.ok(r.step === 'zoom' || r.step === 'shift');
+});
+
+test('shift exhausted, pan free: re-aims within 15°', () => {
+  const I = inp({ dx: 1.2, ssH: 5 }); // ~11° pan, beyond ±5% shift
+  const r = follow(I);
+  assert.equal(r.kind, 'adjust');
+  assert.equal(r.step, 'aim');
+  assert.ok(r.off <= 15 + 1e-9);
+  assert.ok(allCovered(I, r));
+});
+
+test('pan locked: yaw never changes', () => {
+  const r = follow(inp({ dx: 1.2, ssH: 5, lock: { pan: 'hold', panDeg: 0 } }), { allowMove: false });
+  assert.ok(r.kind === 'none' || r.yaw === 0);
+});
+
+test('tilt at a set angle uses that pitch', () => {
+  const r = follow(inp({ lock: { tilt: 'deg', tiltDeg: -5 }, pose: { L: v(5, 3, 6), pitch: -5 } }), {
+    allowMove: false,
+  });
+  assert.equal(r.kind, 'adjust');
+  assert.ok(Math.abs(r.pitch + 5) < 1e-9);
+});
+
+test('needing more than maxOff in place is refused when moves are off', () => {
+  const r = follow(inp({ dx: 6, ssH: 0, lock: { maxOff: 15 } }), { allowMove: false });
+  assert.equal(r.kind, 'none');
+  assert.equal(r.reason, 'angle');
+});
+
+test('ignoreMaxOff lets Lock here accept a steep existing aim', () => {
+  const r = follow(inp({ pose: { L: v(5, 6, 5), pitch: -38 } }), { allowMove: false, ignoreMaxOff: true });
+  assert.equal(r.kind, 'adjust');
+});
+
+test('curved screen: edge midpoints are covered too', () => {
+  const I = inp({ curved: true });
+  const r = follow(I, { allowMove: false });
+  assert.equal(r.kind, 'adjust');
+  assert.ok(allCovered(I, r));
 });
