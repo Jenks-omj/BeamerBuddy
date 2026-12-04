@@ -1,8 +1,9 @@
 /* BeamerBuddy app entry. Bundled by scripts/build.mjs into one index.html. */
 const $=(s,r=document)=>r.querySelector(s);
 const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e;};
-const FT=3.28084, PI=Math.PI, D2R=PI/180, NITS_PER_FL=3.42626;
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+import { FT, PI, D2R, NITS_PER_FL, clamp, pct } from './core/units.js';
+import { S, setS } from './state/live.js';
+import { toD, fromD, fmtLen, fmtLum, lumUnitLabel, fmtL } from './state/bound.js';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* ============================== CATALOG ============================== */
@@ -525,7 +526,7 @@ const PT={
 const RISER_SIZES=[['2.44x1.22','4 × 8 ft deck'],['1.22x1.22','4 × 4 ft deck'],['2.44x2.44','8 × 8 ft drum riser'],['2.44x3.66','8 × 12 ft riser'],['2x1','2 × 1 m deck'],['custom','Custom size']];
 const RISER_H=[['.2','8 in (0.2 m)'],['.4','16 in (0.4 m)'],['.6','24 in (0.6 m)'],['.8','32 in (0.8 m)'],['1','40 in (1.0 m)'],['custom','Custom height']];
 const AMBIENT=[[0.1,'Blackout gallery / night field (0.1 lx)'],[1,'Dim gallery, rural night (1 lx)'],[5,'Urban night, exit signs (5 lx)'],[20,'Dusk, lit lobby spill (20 lx)'],[100,'Museum general lighting (100 lx)'],[400,'Office / civil twilight (400 lx)']];
-let S;
+/* S (the live plan) lives in state/live.js */
 let uidN=1;const uid=p=>p+(uidN++).toString(36)+Math.random().toString(36).slice(2,5);
 
 function newProjector(over={}){
@@ -1250,12 +1251,6 @@ function buildOutlines(){
 }
 
 /* ============================== FORMATTING ============================== */
-const toD=m=>S.units==='ft'?m*FT:m, fromD=v=>S.units==='ft'?v/FT:v;
-function fmtLen(m,d=2){return m==null||!isFinite(m)?'—':`${toD(m).toFixed(d)} ${S.units}`;}
-function fmtLum(nits,E){if(S.lumUnit==='lux')return `${Math.round(E)} lx`;if(S.lumUnit==='fl')return `${(nits/NITS_PER_FL).toFixed(1)} fL`;return `${nits<10?nits.toFixed(1):Math.round(nits)} nits`;}
-function lumUnitLabel(){return S.lumUnit==='fl'?'fL':S.lumUnit==='lux'?'lx':'nits';}
-function fmtL(nits,gain){return fmtLum(nits,nits*PI/(gain||1));}
-const pct=v=>`${(v*100).toFixed(v<.1&&v>0?1:0)}%`;
 
 /* ============================== LEGEND ============================== */
 function drawLegend(){
@@ -1873,7 +1868,7 @@ function loadOption(o,force){
     const r=el('div','row');r.append(btn('Save it as a new option, then load',()=>{saveOption();$('#modal').hidden=true;loadOption(o,true);},'btn sm pri'),btn('Load without saving',()=>{$('#modal').hidden=true;loadOption(o,true);},'btn sm danger'),btn('Cancel',()=>{$('#modal').hidden=true;}));b.append(r);});return;}
   const keep={};OPT_SHARED.forEach(k=>{if(k in S)keep[k]=S[k];});
   const cam={p:camera.position.clone(),t:controls.target.clone(),m:camMode};
-  S=Object.assign(baseState(),JSON.parse(JSON.stringify(o.plan)),keep);S.sel=null;S.activeOpt=o.id;afterLoad();
+  setS(Object.assign(baseState(),JSON.parse(JSON.stringify(o.plan)),keep));S.sel=null;S.activeOpt=o.id;afterLoad();
   if(cam.m==='orbit'){camera.position.copy(cam.p);controls.target.copy(cam.t);controls.update();}else if(cam.m==='top')setCam('top');
   o.plan=planSnap();/* store the loaded (normalised) form so it reads as saved */save();render();toast(`${o.name} loaded`);}
 function deleteOption(o){openModal('Delete '+o.name,b=>{b.append(el('p','note','The plan on screen is not affected.'));
@@ -2659,7 +2654,7 @@ $('#skpBtn').addEventListener('click',()=>openModal('Export to SketchUp',b=>{
 function aimAt(p,pt){const L=lensPos(p);const d=pt.clone().sub(L);p.yaw=+(Math.atan2(-d.x,-d.z)/D2R).toFixed(2);p.pitch=+(Math.atan2(d.y,Math.hypot(d.x,d.z))/D2R).toFixed(2);}
 function zoomForWidth(p,width,dist){const m=modelOf(p);const [a,b]=lensRange(p);const tr=dist/width;p.zoom=b>a?clamp((tr-a)/(b-a),0,1):0;}
 function preset(name){
-  const ns=freshState();S=ns;
+  const ns=freshState();setS(ns);
   if(name==='basic'){
     S.name='Basic gallery';S.room={...S.room,L:12,W:9,H:4};S.ambient=1;S.target=100;
     const sc=newScreen({name:'Wall screen',w:6,h:3.375,aspect:'16:9',x:4.5,z:.04,elev:.4,gain:1});S.screens.push(sc);
@@ -2791,7 +2786,7 @@ const WZ_ASPECT={'16:9':1.78,'4:3':1.33,'1:1':1,'2.39:1':2.39,'9:16':.5625};
 let WZ=null;
 function wzDefaults(){return {step:0,space:'gallery',room:'medium',W:9,L:12,H:4,surface:'wall',fill:true,width:4,aspect:'16:9',light:'dim',place:'back'};}
 /* the scene the answers describe, without a projector yet */
-function wzScene(a){const ns=freshState();ns.units=S?S.units:'ft';ns.lib=LIB;ns.wizard={...a};ns.name='My mockup';S=ns;
+function wzScene(a){const ns=freshState();ns.units=S?S.units:'ft';ns.lib=LIB;ns.wizard={...a};ns.name='My mockup';setS(ns);
   const L=WZ_LIGHT[a.light];S.ambient=L.amb;S.target=L.target;
   if(a.space==='theatre'){S.mode='theatre';S.th=thDefaults();}
   else if(a.space==='outdoor'){S.mode='outdoor';}
@@ -2928,11 +2923,11 @@ $('#fileBtn').addEventListener('click',()=>openModal('Save or load a plan',b=>{
   b.append(el('p','note','Your plan is kept in this browser automatically. To move it elsewhere, copy the plan code below and paste it back in later, or load a .json plan file.'));
   const ta=el('textarea');ta.id='f-plan-json';ta.value=JSON.stringify(S,null,1);b.append(ta);
   const r=el('div','row');
-  r.append(btn('Copy plan code',()=>{copyText(ta.value);}),btn('Load from text above',()=>{try{const o=JSON.parse(ta.value);S=Object.assign(baseState(),o);$('#modal').hidden=true;afterLoad();}catch(e){toast('That text isn’t a valid plan. Paste the full plan code, starting with {');}},'btn sm pri'));
+  r.append(btn('Copy plan code',()=>{copyText(ta.value);}),btn('Load from text above',()=>{try{const o=JSON.parse(ta.value);setS(Object.assign(baseState(),o));$('#modal').hidden=true;afterLoad();}catch(e){toast('That text isn’t a valid plan. Paste the full plan code, starting with {');}},'btn sm pri'));
   const fi=el('input');fi.type='file';fi.accept='.json,application/json';fi.id='f-plan-file';fi.addEventListener('change',()=>{const f=fi.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{ta.value=rd.result;};rd.readAsText(f);});
   const fl=el('label','fld');fl.append(el('span','','Open a plan file'),fi);
   b.append(r,fl);
-  const r2=el('div','row');r2.append(btn('Start empty room',()=>{S=freshState();S.name='New gallery';$('#modal').hidden=true;afterLoad();},'btn sm danger'));b.append(r2);
+  const r2=el('div','row');r2.append(btn('Start empty room',()=>{setS(freshState());S.name='New gallery';$('#modal').hidden=true;afterLoad();},'btn sm danger'));b.append(r2);
 }));
 $('#resetBtn').addEventListener('click',()=>openModal('Reset the plan',b=>{
   b.append(el('p','note','This replaces the current plan with a basic interior gallery: a 12 × 9 × 4 m room, one 6 m 16:9 wall screen, one projector aimed and zoomed to fill it, and two visitors. Copy your plan code from Save / load first if you want to keep it.'));
@@ -2952,7 +2947,7 @@ function afterLoad(){setTimeout(loadContent,0);mergeLib(S.lib);S.th=Object.assig
 function restoreModel(){if(S.mode!=='model'||!S.model.name)return;if(MODELFILE&&MODELFILE.name===S.model.name&&RAWMODEL){rebuildModel();return;}
   idbGet().then(v=>{if(v&&v.name===S.model.name){loadModelData(v.name,v.ext,v.data,false);}else{MODELMSG=`Import ${S.model.name} again to see the model on this device.`;render();}}).catch(()=>{MODELMSG='This browser blocked storage. Import the model file again.';render();});}
 /* ============================== BOOT ============================== */
-loadLib();S=load();const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
+loadLib();setS(load());const freshVisit=!S;if(S){mergeLib(S.lib);S.th=Object.assign(thDefaults(),S.th||{});S.model=Object.assign(modelDefaults(),S.model||{});S.look=Object.assign(lookDefaults(),S.look||{});restoreModel();if(!Array.isArray(S.risers))S.risers=[];if(!Array.isArray(S.guides))S.guides=[];S.guides.forEach(g=>{g.name=String(g.name).replace(/^(Guide \d+) \([^)]* from [^)]*\)$/,'$1');if(g.floor==null)g.floor=Math.abs(+g.y||0)<.005;});S.guides=S.guides.filter((g,i)=>!S.guides.slice(0,i).some(o=>sameGuide(o,g)));if(!Array.isArray(S.measures))S.measures=[];if(!Array.isArray(S.crowds))S.crowds=[];if(!S.dimsV){S.dist='sel';S.dimsV=1;}if(S.snap==null)S.snap=true;if(S.guideText==null)S.guideText=true;}else{preset('gallery');}
 S.units='ft';/* the app always opens in feet; the m / ft switch still changes it for the session */
 try{const t=localStorage.getItem('throwline:tab');if(t)tab=t;}catch(e){}
 resize();syncHeader();buildSurfaces();buildObjects();compute();loadContent();setCam('orbit');setTab(tab);dirty.surf=dirty.objs=false;dirty.compute=false;

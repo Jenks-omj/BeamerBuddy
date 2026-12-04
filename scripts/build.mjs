@@ -5,7 +5,7 @@ import * as esbuild from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DEBUG_HANDLE } from '../tests/parity/debug-handle.js';
+import { DEBUG_HANDLE_MODULE as DEBUG_HANDLE } from '../tests/parity/debug-handle.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const BANNER = '<!-- Built from src/. Edit src/, then run npm run build. -->';

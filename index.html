@@ -331,6 +331,37 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 (() => {
+  // src/core/units.js
+  var FT = 3.28084;
+  var PI = Math.PI;
+  var D2R = PI / 180;
+  var NITS_PER_FL = 3.42626;
+  var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  var luxFromNits = (nits, gain) => nits * PI / (gain || 1);
+  function formatLength(m, units, d = 2) {
+    return m == null || !isFinite(m) ? "—" : `${(units === "ft" ? m * FT : m).toFixed(d)} ${units}`;
+  }
+  function formatBrightness(nits, lux, lumUnit) {
+    if (lumUnit === "lux") return `${Math.round(lux)} lx`;
+    if (lumUnit === "fl") return `${(nits / NITS_PER_FL).toFixed(1)} fL`;
+    return `${nits < 10 ? nits.toFixed(1) : Math.round(nits)} nits`;
+  }
+  var pct = (v) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
+
+  // src/state/live.js
+  var S;
+  function setS(v) {
+    S = v;
+  }
+
+  // src/state/bound.js
+  var toD = (m) => S.units === "ft" ? m * FT : m;
+  var fromD = (v) => S.units === "ft" ? v / FT : v;
+  var fmtLen = (m, d = 2) => formatLength(m, S.units, d);
+  var fmtLum = (nits, E) => formatBrightness(nits, E, S.lumUnit);
+  var lumUnitLabel = () => S.lumUnit === "fl" ? "fL" : S.lumUnit === "lux" ? "lx" : "nits";
+  var fmtL = (nits, gain) => fmtLum(nits, luxFromNits(nits, gain));
+
   // src/main.js
   var $ = (s, r = document) => r.querySelector(s);
   var el = (t, c, h) => {
@@ -339,11 +370,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     if (h != null) e.innerHTML = h;
     return e;
   };
-  var FT = 3.28084;
-  var PI = Math.PI;
-  var D2R = PI / 180;
-  var NITS_PER_FL = 3.42626;
-  var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   var esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var FAM = {
     /* Christie: shift from each body's lens / throw-ratio (LTR) tables. Christie quotes offset in % of half the image, so values are
@@ -980,7 +1006,6 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
   var RISER_SIZES = [["2.44x1.22", "4 × 8 ft deck"], ["1.22x1.22", "4 × 4 ft deck"], ["2.44x2.44", "8 × 8 ft drum riser"], ["2.44x3.66", "8 × 12 ft riser"], ["2x1", "2 × 1 m deck"], ["custom", "Custom size"]];
   var RISER_H = [[".2", "8 in (0.2 m)"], [".4", "16 in (0.4 m)"], [".6", "24 in (0.6 m)"], [".8", "32 in (0.8 m)"], ["1", "40 in (1.0 m)"], ["custom", "Custom height"]];
   var AMBIENT = [[0.1, "Blackout gallery / night field (0.1 lx)"], [1, "Dim gallery, rural night (1 lx)"], [5, "Urban night, exit signs (5 lx)"], [20, "Dusk, lit lobby spill (20 lx)"], [100, "Museum general lighting (100 lx)"], [400, "Office / civil twilight (400 lx)"]];
-  var S;
   var uidN = 1;
   var uid = (p) => p + (uidN++).toString(36) + Math.random().toString(36).slice(2, 5);
   function newProjector(over = {}) {
@@ -2930,23 +2955,6 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     }
     rayEnd(meshes);
   }
-  var toD = (m) => S.units === "ft" ? m * FT : m;
-  var fromD = (v) => S.units === "ft" ? v / FT : v;
-  function fmtLen(m, d = 2) {
-    return m == null || !isFinite(m) ? "—" : `${toD(m).toFixed(d)} ${S.units}`;
-  }
-  function fmtLum(nits, E) {
-    if (S.lumUnit === "lux") return `${Math.round(E)} lx`;
-    if (S.lumUnit === "fl") return `${(nits / NITS_PER_FL).toFixed(1)} fL`;
-    return `${nits < 10 ? nits.toFixed(1) : Math.round(nits)} nits`;
-  }
-  function lumUnitLabel() {
-    return S.lumUnit === "fl" ? "fL" : S.lumUnit === "lux" ? "lx" : "nits";
-  }
-  function fmtL(nits, gain) {
-    return fmtLum(nits, nits * PI / (gain || 1));
-  }
-  var pct = (v) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
   function drawLegend() {
     const lg = $("#legend");
     lg.innerHTML = "";
@@ -4856,7 +4864,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       if (k in S) keep[k] = S[k];
     });
     const cam = { p: camera.position.clone(), t: controls.target.clone(), m: camMode };
-    S = Object.assign(baseState(), JSON.parse(JSON.stringify(o.plan)), keep);
+    setS(Object.assign(baseState(), JSON.parse(JSON.stringify(o.plan)), keep));
     S.sel = null;
     S.activeOpt = o.id;
     afterLoad();
@@ -7089,7 +7097,7 @@ ${vis.join("\n")}
   }
   function preset(name) {
     const ns = freshState();
-    S = ns;
+    setS(ns);
     if (name === "basic") {
       S.name = "Basic gallery";
       S.room = { ...S.room, L: 12, W: 9, H: 4 };
@@ -7360,7 +7368,7 @@ ${vis.join("\n")}
     ns.lib = LIB;
     ns.wizard = { ...a };
     ns.name = "My mockup";
-    S = ns;
+    setS(ns);
     const L = WZ_LIGHT[a.light];
     S.ambient = L.amb;
     S.target = L.target;
@@ -7763,7 +7771,7 @@ ${vis.join("\n")}
     }), btn("Load from text above", () => {
       try {
         const o = JSON.parse(ta.value);
-        S = Object.assign(baseState(), o);
+        setS(Object.assign(baseState(), o));
         $("#modal").hidden = true;
         afterLoad();
       } catch (e) {
@@ -7788,7 +7796,7 @@ ${vis.join("\n")}
     b.append(r, fl);
     const r2 = el("div", "row");
     r2.append(btn("Start empty room", () => {
-      S = freshState();
+      setS(freshState());
       S.name = "New gallery";
       $("#modal").hidden = true;
       afterLoad();
@@ -7905,7 +7913,7 @@ ${vis.join("\n")}
     });
   }
   loadLib();
-  S = load();
+  setS(load());
   var freshVisit = !S;
   if (S) {
     mergeLib(S.lib);
