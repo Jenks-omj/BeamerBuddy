@@ -3,6 +3,13 @@
 
 const loadPlanText = (bb, txt) => { bb.S = Object.assign(bb.baseState(), JSON.parse(txt)); bb.afterLoad(); };
 const fromPreset = (bb, name) => { bb.preset(name); bb.afterLoad(); };
+const settled = async (bb) => {
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const d = bb.dirty; if (!d.surf && !d.objs && !d.compute && !bb.draft) return;
+  }
+  throw new Error('app did not settle');
+};
 const presetPlan = (bb, name) => { fromPreset(bb, name); return JSON.parse(JSON.stringify(bb.S)); };
 
 export const PRESETS = ['basic', 'theatre', 'concert', 'gallery', 'field', 'round', 'curve'];
@@ -45,6 +52,17 @@ export const CASES = {
     bb.S.projectors.forEach((p) => { p.ks = true; });
     bb.setView('content');
     bb.dirty.objs = true;
+  },
+  // two saved options, so the Options comparison table (and the figures behind it) is captured
+  options: async (bb) => {
+    fromPreset(bb, 'gallery');
+    await settled(bb);
+    bb.saveOption();
+    bb.S.projectors[0].zoom = Math.min(1, bb.S.projectors[0].zoom + 0.2);
+    bb.S.screens[0].gain = 1.3;
+    bb.dirty.objs = true;
+    await settled(bb);
+    bb.saveOption();
   },
   // the user's own SketchUp export (git-ignored fixture)
   chapel: async (bb) => {

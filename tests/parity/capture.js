@@ -65,6 +65,10 @@ export async function runCase(name, quality, out) {
   console.error = (...a) => { errors.push(a.map(String).join(' ')); oe.apply(console, a); };
   const onErr = (e) => errors.push(String(e.message || e.reason || e));
   addEventListener('error', onErr); addEventListener('unhandledrejection', onErr);
+  // a fixed clock, so "saved at" times in the Options table read the same every run
+  const RealDate = Date, T0 = 1764849600000;
+  class FixedDate extends RealDate { constructor(...a) { if (a.length) super(...a); else super(T0); } static now() { return T0; } }
+  window.Date = FixedDate;
   try {
     seedRandom(12345);
     bb.LIB.projectors.length = 0; bb.LIB.lenses.length = 0;
@@ -77,6 +81,7 @@ export async function runCase(name, quality, out) {
     if (!r.ok) throw new Error('save failed: ' + (await r.text()));
     return `${name}.${quality}: ${snap.optics.length} projectors, ${snap.screens.length} screens, ${errors.length} errors`;
   } finally {
+    window.Date = RealDate;
     console.error = oe; removeEventListener('error', onErr); removeEventListener('unhandledrejection', onErr);
   }
 }

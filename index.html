@@ -1205,6 +1205,124 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return a && a.n ? a.sum / a.n * (tgt.gain / PI) : 0;
   }
 
+  // src/core/suggest.js
+  var SUG_TOL = 0.01;
+  function reaches(r, need) {
+    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
+  }
+  function throwNeeded(m, contentAspect, chordW, chordH, dist) {
+    const asp = m.rw / m.rh, ca = contentAspect || asp;
+    const kw = ca >= asp ? 1 : ca / asp, kh = ca >= asp ? 1 / ca : 1 / asp;
+    return dist / Math.max(chordW / kw, chordH / kh);
+  }
+  function lumensNeeded(target, chordW, chordH, gain, derate, m, contentAspect) {
+    const asp = m.rw / m.rh, ca = contentAspect || asp, frac = ca >= asp ? asp / ca : ca / asp;
+    return target * PI * chordW * chordH / (gain || 1) / (derate / 100) / frac;
+  }
+  function lensFit({ m, own, need, dist, models, needForBody, lensesForBody, rangeFor }) {
+    const fits = own.filter((o) => reaches(o.r, need));
+    if (fits.length) return { fits, near: null, k: dist / need, alt: [] };
+    const k = dist / need;
+    let near = null, nd = Infinity;
+    for (const o of own) {
+      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
+      if (g < nd) {
+        nd = g;
+        near = o;
+      }
+    }
+    const lm0 = +m.lm || 1;
+    const alt = [];
+    for (const [lo, hi] of [[0.7, 1.45], [0.5, 2]]) {
+      alt.length = 0;
+      for (const c of models) {
+        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
+        const nc = needForBody(c);
+        let best = null, bs = Infinity;
+        for (const l of lensesForBody(c)) {
+          if (l.custom || l.user) continue;
+          const r = rangeFor(l, c);
+          if (!reaches(r, nc)) continue;
+          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
+          if (sc < bs) {
+            bs = sc;
+            best = { l, r };
+          }
+        }
+        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
+      }
+      if (alt.length >= 3) break;
+    }
+    alt.sort((a, b) => a.d - b.d);
+    return { fits, near, k, alt };
+  }
+  function pickWithAlternatives(list) {
+    if (!list.length) return [];
+    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!seen.has(c.m.mfr)) {
+        res.push(c);
+        seen.add(c.m.mfr);
+      }
+    }
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
+    }
+    return res;
+  }
+
+  // src/core/stats.js
+  function contentWidthPx(q) {
+    const ca = q.Wc / q.Hc;
+    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
+  }
+  function kitName(q) {
+    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
+  }
+  function planMetrics(plan, stats2, ws) {
+    const kit = {};
+    let lm = 0, pix = null, cost = 0, costN = 0;
+    plan.projectors.forEach((p) => {
+      if (p.cost != null) {
+        cost += +p.cost;
+        costN++;
+      }
+      const st = stats2.proj[p.id];
+      if (!st || !st.q.on) return;
+      const q = st.q;
+      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
+      lm += q.lm;
+      if (st.dist && st.tgt) {
+        const sz = q.Wc * st.dist / contentWidthPx(q);
+        pix = Math.max(pix || 0, sz);
+      }
+    });
+    plan.screens.forEach((x) => {
+      if (x.cost != null) {
+        cost += +x.cost;
+        costN++;
+      }
+    });
+    const scr = plan.screens.map((x) => ({ x, st: stats2.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
+    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null;
+    return {
+      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
+      lm,
+      pix,
+      target: plan.target,
+      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
+      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
+      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
+      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
+      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
+      bad: ws.filter((w) => w.lvl === "bad").length,
+      warn: ws.filter((w) => w.lvl === "warn").length,
+      cost: costN ? cost : null
+    };
+  }
+
   // src/core/vec3.js
   var Vec3 = class _Vec3 {
     constructor(x = 0, y = 0, z = 0) {
@@ -3925,13 +4043,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     panel.append(e, pos, kss, ct, fit, dm);
   }
   function needFor(m, p, s, dist) {
-    const asp = m.rw / m.rh, ca = p.content === "native" ? asp : aspectVal(p.content) || asp;
-    const kw = ca >= asp ? 1 : ca / asp, kh = ca >= asp ? 1 / ca : 1 / asp;
-    return dist / Math.max(chordOf(s) / kw, chordHOf(s) / kh);
-  }
-  var SUG_TOL = 0.01;
-  function reaches(r, need) {
-    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
+    return throwNeeded(m, p.content === "native" ? null : aspectVal(p.content), chordOf(s), chordHOf(s), dist);
   }
   function lensSuggest(p, s) {
     const m = modelOf2(p), dist = screenWorld(s, 0.5, 0.5).p.distanceTo(lensPos(p)), need = needFor(m, p, s, dist);
@@ -3942,41 +4054,10 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
     const useBtn = (mid, lid, t) => `<button type="button" class="btn sm" data-use-model="${esc(mid)}" data-use-lens="${esc(lid)}">${t}</button>`;
     let h = `<p class="note">At ${fmtLen(dist)} from ${esc(s.name)}, filling it needs <b class="mono">${need.toFixed(2)}:1</b>.</p>`;
     const own = lensesFor2(m).filter((l) => !l.custom).map((l) => ({ l, r: lensRangeFor(l, m, p) }));
-    const fits = own.filter((o) => reaches(o.r, need));
+    const { fits, near, k, alt } = lensFit({ m, own, need, dist, models: MODELS, needForBody: (c) => needFor(c, p, s, dist), lensesForBody: lensesFor2, rangeFor: (l, c) => lensRangeFor(l, c, p) });
     if (fits.length) return h + `<p class="note">Lenses for the ${esc(m.name)} that reach it from here:</p><div class="row">${fits.map((o) => useBtn(m.id, o.l.id, `${o.l.id === p.lens ? "✓ " : ""}${esc(o.l.name.split(" (")[0])}`)).join("")}</div>`;
-    const k = dist / need;
-    let near = null, nd = Infinity;
-    for (const o of own) {
-      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
-      if (g < nd) {
-        nd = g;
-        near = o;
-      }
-    }
     h += `<p class="note">No lens for the ${esc(m.name)} reaches that.${near ? ` Closest: ${lname(near.l, near.r)}, which fills it from <b>${fmtLen(near.r[0] * k)}${near.r[0] === near.r[1] ? "" : " – " + fmtLen(near.r[1] * k)}</b> away.` : ""}</p>`;
     const lm0 = +m.lm || 1;
-    const alt = [];
-    for (const [lo, hi] of [[0.7, 1.45], [0.5, 2]]) {
-      alt.length = 0;
-      for (const c of MODELS) {
-        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
-        const nc = needFor(c, p, s, dist);
-        let best = null, bs = Infinity;
-        for (const l of lensesFor2(c)) {
-          if (l.custom || l.user) continue;
-          const r = lensRangeFor(l, c, p);
-          if (!reaches(r, nc)) continue;
-          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
-          if (sc < bs) {
-            bs = sc;
-            best = { l, r };
-          }
-        }
-        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
-      }
-      if (alt.length >= 3) break;
-    }
-    alt.sort((a, b) => a.d - b.d);
     if (!alt.length) return h + `<p class="note">Nothing in the catalog with similar brightness reaches it from here. Move the projector${near ? ` to about ${fmtLen((near.r[0] + near.r[1]) / 2 * k)} away` : ""} or add your own lens in Catalog → My equipment.</p>`;
     return h + `<p class="note">Projectors of similar brightness (the ${esc(m.name)} is ${lm0.toLocaleString()} lm) that fill it from this spot:</p><div class="sugl">${alt.slice(0, 6).map((a) => `<div class="row">${useBtn(a.c.id, a.l.id, "Use")}<span><b>${esc(a.c.mfr)} ${esc(a.c.name)}</b> · ${a.c.lm.toLocaleString()} lm · ${lname(a.l, a.r)}</span></div>`).join("")}</div>`;
   }
@@ -4901,13 +4982,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
   function venueText() {
     return S.mode === "model" ? `Imported model ${S.model.name}${MODELGEO ? ` (${fmtLen(MODELGEO.size[0])} × ${fmtLen(MODELGEO.size[1])} × ${fmtLen(MODELGEO.size[2])})` : ""}` : S.mode === "theatre" ? `Theatre: proscenium ${fmtLen(S.th.proW)} × ${fmtLen(S.th.proH)}, stage ${fmtLen(S.th.stageW)} × ${fmtLen(S.th.stageD)} at ${fmtLen(S.th.stageH)}, house ${fmtLen(S.th.houseW)} × ${fmtLen(S.th.houseL)}, ${S.th.bal ? `balcony at ${fmtLen(S.th.balH)}` : "no balcony"}` : S.mode === "indoor" ? `Indoor ${fmtLen(S.room.L)} L × ${fmtLen(S.room.W)} W × ${fmtLen(S.room.H)} H` : `Outdoor ${fmtLen(S.site.L)} × ${fmtLen(S.site.W)}, slope ${S.site.rise}/${S.site.run} (${(slope() * 100).toFixed(1)}%)`;
   }
-  function kitName(q) {
-    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
-  }
-  function contentPx(q) {
-    const ca = q.Wc / q.Hc;
-    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
-  }
+  var contentPx = contentWidthPx;
   function fmtPix(m) {
     return m == null ? "—" : S.units === "ft" ? `${(m * 39.3701).toFixed(2)} in` : `${(m * 1e3).toFixed(1)} mm`;
   }
@@ -4916,45 +4991,7 @@ ${vf}${f}  gl_FragColor=vec4(min(c,vec3(1.)),${venue ? "AL" : "1."});}`
       dirty.compute = false;
       compute();
     }
-    const kit = {};
-    let lm = 0, pix = null, cost = 0, costN = 0;
-    S.projectors.forEach((p) => {
-      if (p.cost != null) {
-        cost += +p.cost;
-        costN++;
-      }
-      const st = stats.proj[p.id];
-      if (!st || !st.q.on) return;
-      const q = st.q;
-      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
-      lm += q.lm;
-      if (st.dist && st.tgt) {
-        const sz = q.Wc * st.dist / contentPx(q);
-        pix = Math.max(pix || 0, sz);
-      }
-    });
-    S.screens.forEach((x) => {
-      if (x.cost != null) {
-        cost += +x.cost;
-        costN++;
-      }
-    });
-    const scr = S.screens.map((x) => ({ x, st: stats.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
-    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null, ws = allWarnings();
-    return {
-      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
-      lm,
-      pix,
-      target: S.target,
-      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
-      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
-      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
-      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
-      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
-      bad: ws.filter((w) => w.lvl === "bad").length,
-      warn: ws.filter((w) => w.lvl === "warn").length,
-      cost: costN ? cost : null
-    };
+    return planMetrics(S, stats, allWarnings());
   }
   function nextOptName() {
     for (let i = 0; ; i++) {
@@ -7560,8 +7597,7 @@ ${vis.join("\n")}
     return { x: c.x, z: L - 0.6, h: Math.min(2.5, H - 0.3), lvl: "floor" };
   }
   function wzLumens(sc, target, m, content) {
-    const asp = m.rw / m.rh, ca = aspectVal(content) || asp, frac = ca >= asp ? asp / ca : ca / asp;
-    return target * PI * chordOf(sc) * chordHOf(sc) / (sc.gain || 1) / (S.derate / 100) / frac;
+    return lumensNeeded(target, chordOf(sc), chordHOf(sc), sc.gain, S.derate, m, aspectVal(content));
   }
   function pickProjector(sc, spot, a) {
     const out = [], probe = { ...newProjector(), ...spot, content: String(WZ_ASPECT[a.aspect] || "native"), lens: "" };
@@ -7593,22 +7629,7 @@ ${vis.join("\n")}
     }
     return out.sort((x, y) => x.score - y.score);
   }
-  function wzChoices(list) {
-    if (!list.length) return [];
-    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!seen.has(c.m.mfr)) {
-        res.push(c);
-        seen.add(c.m.mfr);
-      }
-    }
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
-    }
-    return res;
-  }
+  var wzChoices = pickWithAlternatives;
   function wzBuild(a, sc, spot, ch) {
     S.projectors = [];
     const p = newProjector({ name: "P1", model: ch.m.id, lens: ch.l.id, ...spot, target: sc.id, autoMount: true, roll: 0, content: String(WZ_ASPECT[a.aspect] || "native"), color: COLORS[0] });

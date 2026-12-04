@@ -10,6 +10,8 @@ import { lensRangeFor } from './core/catalog/library.js';
 import { projectorOptics } from './core/optics.js';
 import { illuminate, screenStats, projectorAverage } from './core/light.js';
 import { buildCapsules } from './core/occlusion.js';
+import { reaches, throwNeeded, lumensNeeded, lensFit, pickWithAlternatives } from './core/suggest.js';
+import { contentWidthPx, kitName, planMetrics } from './core/stats.js';
 import { KS_CORNERS, homog, rectInQuad, ksAngles, ksSpec, applyKeystone, picEdge, ksSpecText } from './core/keystone.js';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -912,29 +914,16 @@ function renderProj(){
 }
 /* ---------- lens and projector suggestions for where the projector stands now ---------- */
 /* fill ratio for a body: content-area fraction of the raster (as in prep) sets how wide the image must be */
-function needFor(m,p,s,dist){const asp=m.rw/m.rh,ca=p.content==='native'?asp:(aspectVal(p.content)||asp);
-  const kw=ca>=asp?1:ca/asp,kh=ca>=asp?1/ca:1/asp;return dist/Math.max(chordOf(s)/kw,chordHOf(s)/kh);}
-const SUG_TOL=.01;
-function reaches(r,need){return need>=r[0]*(1-SUG_TOL)&&need<=r[1]*(1+SUG_TOL);}
+function needFor(m,p,s,dist){return throwNeeded(m,p.content==='native'?null:aspectVal(p.content),chordOf(s),chordHOf(s),dist);}
 function lensSuggest(p,s){const m=modelOf(p),dist=screenWorld(s,.5,.5).p.distanceTo(lensPos(p)),need=needFor(m,p,s,dist);
   const lname=(l,r)=>{const n=esc(l.name.split(' (')[0]);return /:1/.test(n)?n:`${n} (${r[0]===r[1]?r[0]:r[0]+'–'+r[1]}:1)`;};
   const useBtn=(mid,lid,t)=>`<button type="button" class="btn sm" data-use-model="${esc(mid)}" data-use-lens="${esc(lid)}">${t}</button>`;
   let h=`<p class="note">At ${fmtLen(dist)} from ${esc(s.name)}, filling it needs <b class="mono">${need.toFixed(2)}:1</b>.</p>`;
-  const own=lensesFor(m).filter(l=>!l.custom).map(l=>({l,r:lensRangeFor(l,m,p)}));const fits=own.filter(o=>reaches(o.r,need));
+  const own=lensesFor(m).filter(l=>!l.custom).map(l=>({l,r:lensRangeFor(l,m,p)}));
+  const {fits,near,k,alt}=lensFit({m,own,need,dist,models:MODELS,needForBody:c=>needFor(c,p,s,dist),lensesForBody:lensesFor,rangeFor:(l,c)=>lensRangeFor(l,c,p)});
   if(fits.length)return h+`<p class="note">Lenses for the ${esc(m.name)} that reach it from here:</p><div class="row">${fits.map(o=>useBtn(m.id,o.l.id,`${o.l.id===p.lens?'✓ ':''}${esc(o.l.name.split(' (')[0])}`)).join('')}</div>`;
-  /* nearest lens for this body, and the distance it would need */
-  const k=dist/need;let near=null,nd=Infinity;
-  for(const o of own){const g=need<o.r[0]?o.r[0]/need:need/o.r[1];if(g<nd){nd=g;near=o;}}
   h+=`<p class="note">No lens for the ${esc(m.name)} reaches that.${near?` Closest: ${lname(near.l,near.r)}, which fills it from <b>${fmtLen(near.r[0]*k)}${near.r[0]===near.r[1]?'':' – '+fmtLen(near.r[1]*k)}</b> away.`:''}</p>`;
-  /* comparable bodies (similar lumens) with a catalog lens that reaches it from this spot */
-  const lm0=+m.lm||1;const alt=[];
-  for(const [lo,hi] of [[.7,1.45],[.5,2]]){alt.length=0;
-    for(const c of MODELS){if(c.custom||c.id===m.id||c.lm<lm0*lo||c.lm>lm0*hi)continue;const nc=needFor(c,p,s,dist);
-      let best=null,bs=Infinity;for(const l of lensesFor(c)){if(l.custom||l.user)continue;const r=lensRangeFor(l,c,p);if(!reaches(r,nc))continue;
-        const sc=Math.abs(nc-(r[0]+r[1])/2)/((r[1]-r[0])/2+.05);if(sc<bs){bs=sc;best={l,r};}}
-      if(best)alt.push({c,...best,d:Math.abs(Math.log(c.lm/lm0))+(c.mfr===m.mfr?0:.05)});}
-    if(alt.length>=3)break;}
-  alt.sort((a,b)=>a.d-b.d);
+  const lm0=+m.lm||1;
   if(!alt.length)return h+`<p class="note">Nothing in the catalog with similar brightness reaches it from here. Move the projector${near?` to about ${fmtLen((near.r[0]+near.r[1])/2*k)} away`:''} or add your own lens in Catalog → My equipment.</p>`;
   return h+`<p class="note">Projectors of similar brightness (the ${esc(m.name)} is ${lm0.toLocaleString()} lm) that fill it from this spot:</p><div class="sugl">${alt.slice(0,6).map(a=>`<div class="row">${useBtn(a.c.id,a.l.id,'Use')}<span><b>${esc(a.c.mfr)} ${esc(a.c.name)}</b> · ${a.c.lm.toLocaleString()} lm · ${lname(a.l,a.r)}</span></div>`).join('')}</div>`;}
 function targetScreen(p){if(p.target!=='auto'){const s=S.screens.find(s=>s.id===p.target);if(s)return s;}const st=stats.proj[p.id];if(st&&st.tgt&&st.tgt.kind==='screen')return st.tgt.ref;return S.screens[0]||null;}
@@ -1250,26 +1239,13 @@ function stableJSON(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!A
 function planSnap(){const o=JSON.parse(JSON.stringify(S));OPT_SHARED.forEach(k=>delete o[k]);return o;}
 function savedAs(){const j=stableJSON(planSnap());return S.options.find(o=>stableJSON(o.plan)===j)||null;}
 function venueText(){return S.mode==='model'?`Imported model ${S.model.name}${MODELGEO?` (${fmtLen(MODELGEO.size[0])} × ${fmtLen(MODELGEO.size[1])} × ${fmtLen(MODELGEO.size[2])})`:''}`:S.mode==='theatre'?`Theatre: proscenium ${fmtLen(S.th.proW)} × ${fmtLen(S.th.proH)}, stage ${fmtLen(S.th.stageW)} × ${fmtLen(S.th.stageD)} at ${fmtLen(S.th.stageH)}, house ${fmtLen(S.th.houseW)} × ${fmtLen(S.th.houseL)}, ${S.th.bal?`balcony at ${fmtLen(S.th.balH)}`:'no balcony'}`:S.mode==='indoor'?`Indoor ${fmtLen(S.room.L)} L × ${fmtLen(S.room.W)} W × ${fmtLen(S.room.H)} H`:`Outdoor ${fmtLen(S.site.L)} × ${fmtLen(S.site.W)}, slope ${S.site.rise}/${S.site.run} (${(slope()*100).toFixed(1)}%)`;}
-function kitName(q){return q.m.custom?q.m.name:`${q.m.mfr} ${q.m.name}`;}
 /* width in pixels of the content area on the chip */
-function contentPx(q){const ca=q.Wc/q.Hc;return ca>=q.asp-1e-6?q.m.rw:Math.round(q.m.rh*ca);}
+const contentPx=contentWidthPx;
 function fmtPix(m){return m==null?'—':S.units==='ft'?`${(m*39.3701).toFixed(2)} in`:`${(m*1000).toFixed(1)} mm`;}
 /* the numbers a curator or producer compares; stored raw (metres, nits) so they reformat with the current units */
 function planSummary(){
   if(dirty.compute){dirty.compute=false;compute();}
-  const kit={};let lm=0,pix=null,cost=0,costN=0;
-  S.projectors.forEach(p=>{if(p.cost!=null){cost+=+p.cost;costN++;}const st=stats.proj[p.id];if(!st||!st.q.on)return;const q=st.q;
-    kit[kitName(q)]=(kit[kitName(q)]||0)+1;lm+=q.lm;if(st.dist&&st.tgt){const sz=q.Wc*st.dist/contentPx(q);pix=Math.max(pix||0,sz);}});
-  S.screens.forEach(x=>{if(x.cost!=null){cost+=+x.cost;costN++;}});
-  const scr=S.screens.map(x=>({x,st:stats.scr[x.id]})).filter(o=>o.st),lit=scr.filter(o=>o.st.cov>0);
-  const dim=lit.length?lit.reduce((a,b)=>b.st.avg<a.st.avg?b:a):null,ws=allWarnings();
-  return {kit:Object.entries(kit).map(([k,n])=>`${n} × ${k}`),lm,pix,target:S.target,
-    dim:dim?{avg:dim.st.avg,gain:dim.x.gain,name:dim.x.name}:null,
-    cov:scr.length?Math.min(...scr.map(o=>o.st.cov)):null,
-    uni:lit.length?Math.min(...lit.map(o=>o.st.mx>0?o.st.mn/o.st.mx:0)):null,
-    con:lit.length?Math.min(1e6,...lit.map(o=>o.st.contrast)):null,
-    shd:scr.length?Math.max(...scr.map(o=>o.st.shd)):null,
-    bad:ws.filter(w=>w.lvl==='bad').length,warn:ws.filter(w=>w.lvl==='warn').length,cost:costN?cost:null};}
+  return planMetrics(S,stats,allWarnings());}
 function nextOptName(){for(let i=0;;i++){const n='Option '+(i<26?String.fromCharCode(65+i):i+1);if(!S.options.some(o=>o.name===n))return n;}}
 function saveOption(){const o={id:uid('o'),name:nextOptName()};fillOption(o);S.options.push(o);S.activeOpt=o.id;save();render();toast(`Saved as ${o.name}`);}
 function fillOption(o){o.sum=planSummary();o.plan=planSnap();o.thumb=shot(480,300);o.at=new Date().toISOString();}
@@ -2224,8 +2200,7 @@ function wzSpot(a,sc){const {W,L}=siteDims(),c=screenWorld(sc,.5,.5).p,g=S.mode=
   if(S.mode==='outdoor')return {x:c.x,z:Math.min(L-1,c.z+Math.max(10,w*2)),h:3,lvl:'floor'};
   return {x:c.x,z:L-.6,h:Math.min(2.5,H-.3),lvl:'floor'};}
 /* spec-sheet lumens a body needs to average the target on this surface, after the derate and a picture that may not fill the chip */
-function wzLumens(sc,target,m,content){const asp=m.rw/m.rh,ca=aspectVal(content)||asp,frac=ca>=asp?asp/ca:ca/asp;
-  return target*PI*chordOf(sc)*chordHOf(sc)/(sc.gain||1)/(S.derate/100)/frac;}
+function wzLumens(sc,target,m,content){return lumensNeeded(target,chordOf(sc),chordHOf(sc),sc.gain,S.derate,m,aspectVal(content));}
 /* every catalog body + lens that can do the job from this spot, best first; one entry per body (its best lens) */
 function pickProjector(sc,spot,a){const out=[],probe={...newProjector(),...spot,content:String(WZ_ASPECT[a.aspect]||'native'),lens:''};
   const close=a.place==='close',down=a.place==='down',c=screenWorld(sc,.5,.5).p;
@@ -2243,10 +2218,7 @@ function pickProjector(sc,spot,a){const out=[],probe={...newProjector(),...spot,
     if(best)out.push(best);}
   return out.sort((x,y)=>x.score-y.score);}
 /* the pick plus up to three alternatives from other makers or another brightness tier */
-function wzChoices(list){if(!list.length)return [];const res=[list[0]],seen=new Set([list[0].m.mfr]);
-  for(const c of list){if(res.length>=4)break;if(!seen.has(c.m.mfr)){res.push(c);seen.add(c.m.mfr);}}
-  for(const c of list){if(res.length>=4)break;if(!res.includes(c)&&res.every(x=>x.m.series!==c.m.series||x.m.mfr!==c.m.mfr))res.push(c);}
-  return res;}
+const wzChoices=pickWithAlternatives;
 /* put the chosen body in the scene, mount it, aim and zoom */
 function wzBuild(a,sc,spot,ch){S.projectors=[];const p=newProjector({name:'P1',model:ch.m.id,lens:ch.l.id,...spot,target:sc.id,autoMount:true,roll:0,content:String(WZ_ASPECT[a.aspect]||'native'),color:COLORS[0]});
   p.shiftV=restShift(ch.m,ch.l);p.shiftH=0;S.projectors.push(p);S.sel={kind:'proj',id:p.id};
