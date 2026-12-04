@@ -10,7 +10,7 @@ import { DEBUG_HANDLE_MODULE as DEBUG_HANDLE } from '../tests/parity/debug-handl
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const BANNER = '<!-- Built from src/. Edit src/, then run npm run build. -->';
 
-export async function build({ debug = false, write = true, outFile } = {}) {
+export async function build({ debug = false, write = true, outFile, template } = {}) {
   const entry = join(ROOT, 'src/main.js');
   const debugPlugin = {
     name: 'debug-handle',
@@ -32,10 +32,13 @@ export async function build({ debug = false, write = true, outFile } = {}) {
     write: false,
     plugins: [debugPlugin],
     logLevel: 'silent',
+    // the original single-file script ran in strict mode; esbuild's IIFE output doesn't add it
+    banner: { js: "'use strict';" },
   });
   const js = res.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
   const css = await readFile(join(ROOT, 'src/styles.css'), 'utf8');
-  const tpl = await readFile(join(ROOT, 'src/index.html'), 'utf8');
+  // a Windows checkout may have CRLF line endings; the markers below expect LF
+  const tpl = (template ?? (await readFile(join(ROOT, 'src/index.html'), 'utf8'))).replace(/\r\n/g, '\n');
   if (!tpl.includes('<!--STYLES-->') || !tpl.includes('<!--SCRIPT-->'))
     throw new Error('src/index.html markers missing');
   const html = tpl
