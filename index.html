@@ -1011,6 +1011,228 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     return { p, k, m, lens, a, b, tr, asp, W1, H1, Wc, Hc, cx, cy, L, ...B, lm, lmContent: lm * (Wc * Hc) / (W1 * H1), sigma: lm / (W1 * H1), un, vn: 1 / (1 - (1 - un) / 3), on: p.on !== false };
   }
 
+  // src/core/vec3.js
+  var Vec3 = class _Vec3 {
+    constructor(x = 0, y = 0, z = 0) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+    set(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      return this;
+    }
+    clone() {
+      return new _Vec3(this.x, this.y, this.z);
+    }
+    copy(v) {
+      this.x = v.x;
+      this.y = v.y;
+      this.z = v.z;
+      return this;
+    }
+    add(v) {
+      this.x += v.x;
+      this.y += v.y;
+      this.z += v.z;
+      return this;
+    }
+    sub(v) {
+      this.x -= v.x;
+      this.y -= v.y;
+      this.z -= v.z;
+      return this;
+    }
+    multiplyScalar(s) {
+      this.x *= s;
+      this.y *= s;
+      this.z *= s;
+      return this;
+    }
+    divideScalar(s) {
+      return this.multiplyScalar(1 / s);
+    }
+    addScaledVector(v, s) {
+      this.x += v.x * s;
+      this.y += v.y * s;
+      this.z += v.z * s;
+      return this;
+    }
+    negate() {
+      this.x = -this.x;
+      this.y = -this.y;
+      this.z = -this.z;
+      return this;
+    }
+    dot(v) {
+      return this.x * v.x + this.y * v.y + this.z * v.z;
+    }
+    lengthSq() {
+      return this.x * this.x + this.y * this.y + this.z * this.z;
+    }
+    length() {
+      return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    }
+    normalize() {
+      return this.divideScalar(this.length() || 1);
+    }
+    cross(v) {
+      const ax = this.x, ay = this.y, az = this.z, bx = v.x, by = v.y, bz = v.z;
+      this.x = ay * bz - az * by;
+      this.y = az * bx - ax * bz;
+      this.z = ax * by - ay * bx;
+      return this;
+    }
+  };
+  var v3 = (x, y, z) => new Vec3(x, y, z);
+
+  // src/core/keystone.js
+  var KS_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  function solveLin(A, b) {
+    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c] / M[c][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map((r, i) => r[n] / r[i]);
+  }
+  function homog(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = src[i], [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+      b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+      b.push(v);
+    }
+    const h = solveLin(A, b);
+    return h ? [...h, 1] : null;
+  }
+  function rectInQuad(Q, a) {
+    let area = 0;
+    for (let i = 0; i < 4; i++) {
+      const p = Q[i], n = Q[(i + 1) % 4];
+      area += p[0] * n[1] - n[0] * p[1];
+    }
+    const sg = area > 0 ? 1 : -1;
+    const C = Q.map((p, i) => {
+      const n = Q[(i + 1) % 4], ex = n[0] - p[0], ey = n[1] - p[1], mx = -ey * sg, my = ex * sg;
+      return [mx, my, -(Math.abs(mx) / 2 + Math.abs(my) / (2 * a)), mx * p[0] + my * p[1]];
+    });
+    let best = null;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) for (let k = j + 1; k < 4; k++) {
+      const r = solveLin([C[i], C[j], C[k]].map((c) => c.slice(0, 3)), [C[i][3], C[j][3], C[k][3]]);
+      if (!r || !(r[2] > 0)) continue;
+      if (C.every((c) => c[0] * r[0] + c[1] * r[1] + c[2] * r[2] >= c[3] - 1e-7) && (!best || r[2] > best[2])) best = r;
+    }
+    return best;
+  }
+  function ksAngles(q, n) {
+    const nf = Math.abs(n.dot(q.f));
+    return { v: Math.atan2(Math.abs(n.dot(q.u)), nf) / D2R, h: Math.atan2(Math.abs(n.dot(q.r)), nf) / D2R };
+  }
+  function ksSpec(m) {
+    return m.ks || null;
+  }
+  function applyKeystone(q, hit, surf) {
+    q.ks = null;
+    const p = q.p;
+    if (!hit) {
+      q.ks = { state: "nohit" };
+      return;
+    }
+    const Lp = v3(q.L.x, q.L.y, q.L.z), fv = v3(q.f.x, q.f.y, q.f.z), rv = v3(q.r.x, q.r.y, q.r.z), uv = v3(q.u.x, q.u.y, q.u.z);
+    const n = v3(hit.n.x, hit.n.y, hit.n.z);
+    if (n.dot(fv) > 0) n.negate();
+    const need = ksAngles(q, n), sf = surf, spec = ksSpec(q.m);
+    const info = q.ks = { need, spec, surf: sf ? sf.label : "surface", on: !!p.ks, state: "off" };
+    if (!p.ks) return;
+    if (sf && sf.curved) {
+      info.state = "curved";
+      return;
+    }
+    if (spec && spec.m === "none") {
+      info.state = "none";
+      return;
+    }
+    let nr = n.dot(rv), nu = n.dot(uv);
+    const nf = n.dot(fv), lim = (ang, max) => max == null ? ang : Math.min(ang, max);
+    const vMax = spec ? spec.v : null, hMax = spec ? spec.m === "1D" ? 0 : spec.h : null;
+    const av = lim(need.v, vMax), ah = lim(need.h, hMax);
+    info.capped = av < need.v - 0.05 || ah < need.h - 0.05;
+    info.got = { v: av, h: ah };
+    nu = Math.sign(nu) * Math.abs(nf) * Math.tan(av * D2R);
+    nr = Math.sign(nr) * Math.abs(nf) * Math.tan(ah * D2R);
+    const ne = fv.clone().multiplyScalar(nf).addScaledVector(uv, nu).addScaledVector(rv, nr).normalize();
+    let U = v3(0, 1, 0).addScaledVector(ne, -ne.y);
+    if (U.lengthSq() < 0.04) U = uv.clone().addScaledVector(ne, -ne.dot(uv));
+    U.normalize();
+    if (U.dot(uv) < 0) U.negate();
+    const R = U.clone().cross(ne).normalize();
+    if (R.dot(rv) < 0) R.negate();
+    const O = v3(hit.point.x, hit.point.y, hit.point.z), hw = q.Wc / 2, hh = q.Hc / 2, Q = [];
+    for (const [sx, sy] of KS_CORNERS) {
+      const d = fv.clone().addScaledVector(rv, q.cx + sx * hw).addScaledVector(uv, q.cy + sy * hh), den = d.dot(ne);
+      const t = O.clone().sub(Lp).dot(ne) / den;
+      if (!(t > 0)) {
+        info.state = "edge";
+        return;
+      }
+      const P = Lp.clone().addScaledVector(d, t).sub(O);
+      Q.push([P.dot(R), P.dot(U)]);
+    }
+    const r = rectInQuad(Q, q.Wc / q.Hc);
+    if (!r) {
+      info.state = "edge";
+      return;
+    }
+    const [x0, y0, w] = r, h = w * q.Hc / q.Wc;
+    const K = KS_CORNERS.map(([sx, sy]) => {
+      const P = O.clone().addScaledVector(R, x0 + sx * w / 2).addScaledVector(U, y0 + sy * h / 2), d = P.sub(Lp), z = d.dot(fv);
+      return [d.dot(rv) / z - q.cx, d.dot(uv) / z - q.cy];
+    });
+    const H = homog(K, KS_CORNERS.map(([sx, sy]) => [sx * hw, sy * hh]));
+    if (!H) {
+      info.state = "edge";
+      return;
+    }
+    let ka = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = K[i], b = K[(i + 1) % 4];
+      ka += a[0] * b[1] - b[0] * a[1];
+    }
+    info.use = Math.abs(ka) / 2 / (q.Wc * q.Hc);
+    info.state = info.capped ? "capped" : "ok";
+    q.K = K;
+    q.H = H;
+  }
+  function picEdge(q, i, j, t) {
+    if (q.K) {
+      const a2 = q.K[i], b2 = q.K[j];
+      return [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
+    }
+    const a = KS_CORNERS[i], b = KS_CORNERS[j];
+    return [(a[0] + (b[0] - a[0]) * t) * q.Wc / 2, (a[1] + (b[1] - a[1]) * t) * q.Hc / 2];
+  }
+  function ksSpecText(sp) {
+    if (!sp) return "not on file for this model";
+    const tp = sp.tp ? " (third-party source)" : "";
+    if (sp.m === "none") return (/^Needs an option/.test(sp.t || "") ? "no on-board keystone (needs an option or external processor)" : "no keystone correction") + tp;
+    const d = (v) => v == null ? "limit not published" : `±${v}°`, c = (sp.c ? " · corner adjustment" : "") + (sp.a ? " · auto vertical" : "") + tp;
+    if (sp.m === "1D") return `1D: vertical ${d(sp.v)}${c}`;
+    if (sp.m === "2D") return `2D: vertical ${d(sp.v)}, horizontal ${d(sp.h)}${c}`;
+    return `built-in warp / geometry correction${sp.v != null || sp.h != null ? `: vertical ${d(sp.v)}, horizontal ${d(sp.h)}` : ", no published angle limit"}${c}`;
+  }
+
   // src/main.js
   var $ = (s, r = document) => r.querySelector(s);
   var el = (t, c, h) => {
@@ -2269,148 +2491,10 @@ textarea.notes{min-height:90px;font-family:var(--f-body);font-size:13px}
     for (const p of c.parts) if (segSeg(Lx, Ly, Lz, dx, dy, dz, p)) return true;
     return false;
   }
-  var KS_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  function solveLin(A, b) {
-    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
-    for (let c = 0; c < n; c++) {
-      let p = c;
-      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-      if (Math.abs(M[p][c]) < 1e-12) return null;
-      [M[c], M[p]] = [M[p], M[c]];
-      for (let r = 0; r < n; r++) {
-        if (r === c) continue;
-        const f = M[r][c] / M[c][c];
-        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
-      }
-    }
-    return M.map((r, i) => r[n] / r[i]);
-  }
-  function homog(src, dst) {
-    const A = [], b = [];
-    for (let i = 0; i < 4; i++) {
-      const [x, y] = src[i], [u, v] = dst[i];
-      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
-      b.push(u);
-      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
-      b.push(v);
-    }
-    const h = solveLin(A, b);
-    return h ? [...h, 1] : null;
-  }
-  function rectInQuad(Q, a) {
-    let area = 0;
-    for (let i = 0; i < 4; i++) {
-      const p = Q[i], n = Q[(i + 1) % 4];
-      area += p[0] * n[1] - n[0] * p[1];
-    }
-    const sg = area > 0 ? 1 : -1;
-    const C = Q.map((p, i) => {
-      const n = Q[(i + 1) % 4], ex = n[0] - p[0], ey = n[1] - p[1], mx = -ey * sg, my = ex * sg;
-      return [mx, my, -(Math.abs(mx) / 2 + Math.abs(my) / (2 * a)), mx * p[0] + my * p[1]];
-    });
-    let best = null;
-    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) for (let k = j + 1; k < 4; k++) {
-      const r = solveLin([C[i], C[j], C[k]].map((c) => c.slice(0, 3)), [C[i][3], C[j][3], C[k][3]]);
-      if (!r || !(r[2] > 0)) continue;
-      if (C.every((c) => c[0] * r[0] + c[1] * r[1] + c[2] * r[2] >= c[3] - 1e-7) && (!best || r[2] > best[2])) best = r;
-    }
-    return best;
-  }
-  function ksAngles(q, n) {
-    const nf = Math.abs(n.dot(q.f));
-    return { v: Math.atan2(Math.abs(n.dot(q.u)), nf) / D2R, h: Math.atan2(Math.abs(n.dot(q.r)), nf) / D2R };
-  }
-  function ksSpec(m) {
-    return m.ks || null;
-  }
   function ksApply(q, meshes) {
-    q.ks = null;
-    const p = q.p;
     const hit = castRay(q.L, q.f.clone().addScaledVector(q.r, q.cx).addScaledVector(q.u, q.cy).normalize(), meshes);
-    if (!hit) {
-      q.ks = { state: "nohit" };
-      return;
-    }
-    const n = hit.n.clone();
-    if (n.dot(q.f) > 0) n.negate();
-    const need = ksAngles(q, n), sf = surfaces.find((s) => s.key === hit.key), spec = ksSpec(q.m);
-    const info = q.ks = { need, spec, surf: sf ? sf.label : "surface", on: !!p.ks, state: "off" };
-    if (!p.ks) return;
-    if (sf && sf.kind === "screen" && sf.ref && sf.ref.type === "curved") {
-      info.state = "curved";
-      return;
-    }
-    if (spec && spec.m === "none") {
-      info.state = "none";
-      return;
-    }
-    let nr = n.dot(q.r), nu = n.dot(q.u);
-    const nf = n.dot(q.f), lim = (ang, max) => max == null ? ang : Math.min(ang, max);
-    const vMax = spec ? spec.v : null, hMax = spec ? spec.m === "1D" ? 0 : spec.h : null;
-    const av = lim(need.v, vMax), ah = lim(need.h, hMax);
-    info.capped = av < need.v - 0.05 || ah < need.h - 0.05;
-    info.got = { v: av, h: ah };
-    nu = Math.sign(nu) * Math.abs(nf) * Math.tan(av * D2R);
-    nr = Math.sign(nr) * Math.abs(nf) * Math.tan(ah * D2R);
-    const ne = q.f.clone().multiplyScalar(nf).addScaledVector(q.u, nu).addScaledVector(q.r, nr).normalize();
-    let U = V(0, 1, 0).addScaledVector(ne, -ne.y);
-    if (U.lengthSq() < 0.04) U = q.u.clone().addScaledVector(ne, -ne.dot(q.u));
-    U.normalize();
-    if (U.dot(q.u) < 0) U.negate();
-    const R = U.clone().cross(ne).normalize();
-    if (R.dot(q.r) < 0) R.negate();
-    const O = hit.point, hw = q.Wc / 2, hh = q.Hc / 2, Q = [];
-    for (const [sx, sy] of KS_CORNERS) {
-      const d = q.f.clone().addScaledVector(q.r, q.cx + sx * hw).addScaledVector(q.u, q.cy + sy * hh), den = d.dot(ne);
-      const t = O.clone().sub(q.L).dot(ne) / den;
-      if (!(t > 0)) {
-        info.state = "edge";
-        return;
-      }
-      const P = q.L.clone().addScaledVector(d, t).sub(O);
-      Q.push([P.dot(R), P.dot(U)]);
-    }
-    const r = rectInQuad(Q, q.Wc / q.Hc);
-    if (!r) {
-      info.state = "edge";
-      return;
-    }
-    const [x0, y0, w] = r, h = w * q.Hc / q.Wc;
-    const K = KS_CORNERS.map(([sx, sy]) => {
-      const P = O.clone().addScaledVector(R, x0 + sx * w / 2).addScaledVector(U, y0 + sy * h / 2), d = P.sub(q.L), z = d.dot(q.f);
-      return [d.dot(q.r) / z - q.cx, d.dot(q.u) / z - q.cy];
-    });
-    const H = homog(K, KS_CORNERS.map(([sx, sy]) => [sx * hw, sy * hh]));
-    if (!H) {
-      info.state = "edge";
-      return;
-    }
-    let ka = 0;
-    for (let i = 0; i < 4; i++) {
-      const a = K[i], b = K[(i + 1) % 4];
-      ka += a[0] * b[1] - b[0] * a[1];
-    }
-    info.use = Math.abs(ka) / 2 / (q.Wc * q.Hc);
-    info.state = info.capped ? "capped" : "ok";
-    q.K = K;
-    q.H = H;
-  }
-  function picEdge(q, i, j, t) {
-    if (q.K) {
-      const a2 = q.K[i], b2 = q.K[j];
-      return [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
-    }
-    const a = KS_CORNERS[i], b = KS_CORNERS[j];
-    return [(a[0] + (b[0] - a[0]) * t) * q.Wc / 2, (a[1] + (b[1] - a[1]) * t) * q.Hc / 2];
-  }
-  function ksSpecText(sp) {
-    if (!sp) return "not on file for this model";
-    const tp = sp.tp ? " (third-party source)" : "";
-    if (sp.m === "none") return (/^Needs an option/.test(sp.t || "") ? "no on-board keystone (needs an option or external processor)" : "no keystone correction") + tp;
-    const d = (v) => v == null ? "limit not published" : `±${v}°`, c = (sp.c ? " · corner adjustment" : "") + (sp.a ? " · auto vertical" : "") + tp;
-    if (sp.m === "1D") return `1D: vertical ${d(sp.v)}${c}`;
-    if (sp.m === "2D") return `2D: vertical ${d(sp.v)}, horizontal ${d(sp.h)}${c}`;
-    return `built-in warp / geometry correction${sp.v != null || sp.h != null ? `: vertical ${d(sp.v)}, horizontal ${d(sp.h)}` : ", no published angle limit"}${c}`;
+    const sf = hit ? surfaces.find((s) => s.key === hit.key) : null;
+    applyKeystone(q, hit, sf ? { label: sf.label, curved: !!(sf.kind === "screen" && sf.ref && sf.ref.type === "curved") } : null);
   }
   function ksReadout(q) {
     const k = q && q.ks;

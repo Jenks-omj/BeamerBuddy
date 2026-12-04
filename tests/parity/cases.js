@@ -32,6 +32,20 @@ export const CASES = {
     o.projectors[0].lens = 'ul-parity1';
     loadPlanText(bb, JSON.stringify(o));
   },
+  // keystone correction switched on for every projector (wall pair and the floor projector), so the correction,
+  // its limits and the homography are exercised
+  keystoneOn: (bb) => {
+    fromPreset(bb, 'gallery');
+    bb.S.projectors.forEach((p, i) => { p.ks = true; if (i === 0) p.pitch -= 12; });
+    bb.dirty.objs = true;
+  },
+  // the content-preview view: per-projector light slots and the keystone mapping in the content shader inputs
+  contentView: (bb) => {
+    fromPreset(bb, 'gallery');
+    bb.S.projectors.forEach((p) => { p.ks = true; });
+    bb.setView('content');
+    bb.dirty.objs = true;
+  },
   // the user's own SketchUp export (git-ignored fixture)
   chapel: async (bb) => {
     fromPreset(bb, 'basic');
