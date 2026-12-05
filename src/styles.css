@@ -481,6 +481,10 @@ input[type='text'] {
   padding: 4px 6px;
   min-width: 0;
 }
+/* number fields can be dragged up or down; once open for typing they show the text cursor */
+input[type='number']:not(:focus) {
+  cursor: ns-resize;
+}
 .lbl {
   font-family: var(--f-disp);
   font-weight: 600;

@@ -494,6 +494,10 @@ input[type='text'] {
   padding: 4px 6px;
   min-width: 0;
 }
+/* number fields can be dragged up or down; once open for typing they show the text cursor */
+input[type='number']:not(:focus) {
+  cursor: ns-resize;
+}
 .lbl {
   font-family: var(--f-disp);
   font-weight: 600;
@@ -8885,6 +8889,24 @@ textarea.notes {
     }
   }
 
+  // src/core/scrub.js
+  function places(n) {
+    const s = String(n);
+    const e = s.match(/e-(\d+)$/);
+    if (e) return +e[1];
+    const dot = s.indexOf(".");
+    return dot < 0 ? 0 : s.length - dot - 1;
+  }
+  function scrubValue(start, dy, step, { shift = false, alt = false, min, max, px = 4 } = {}) {
+    const k = shift ? 10 : alt ? 0.1 : 1;
+    const steps = Math.trunc(-dy / px) + 0;
+    let v = start + steps * step * k;
+    if (Number.isFinite(min)) v = Math.max(min, v);
+    if (Number.isFinite(max)) v = Math.min(max, v);
+    const d = Math.min(12, Math.max(places(step) + (alt ? 1 : 0), places(start)));
+    return +v.toFixed(d) + 0;
+  }
+
   // src/scene/venue.js
   var thOcc = [];
   function buildTheatre(rs) {
@@ -16792,7 +16814,89 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     i.addEventListener("change", () => {
       i.value = toV2(obj[key]);
     });
+    scrubbable(i);
     return i;
+  }
+  var SCRUB_HINT = "Drag up or down to change · Shift: faster · Alt: finer";
+  var SPIN_W = 18;
+  function scrubbable(i) {
+    i.title = SCRUB_HINT;
+    let s = null;
+    const lim = (a) => a === "" ? void 0 : parseFloat(a);
+    const end = () => {
+      if (!s) return;
+      const was = s;
+      s = null;
+      removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerlockchange", onLock);
+      if (document.pointerLockElement === i) document.exitPointerLock?.();
+      if (i.hasPointerCapture?.(was.id)) i.releasePointerCapture(was.id);
+      if (was.moved) {
+        setDraft(false);
+        dirty.surf = dirty.objs = dirty.compute = true;
+        i.dispatchEvent(new Event("change"));
+      } else {
+        i.focus();
+        i.select();
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape" && s) {
+        e.preventDefault();
+        e.stopPropagation();
+        end();
+      }
+    };
+    const onLock = () => {
+      if (s && s.locked && document.pointerLockElement !== i) end();
+      else if (s && document.pointerLockElement === i) s.locked = true;
+    };
+    i.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch" || e.button !== 0 || document.activeElement === i) return;
+      if (e.clientX > i.getBoundingClientRect().right - SPIN_W) return;
+      const start = parseFloat(i.value);
+      if (!isFinite(start)) return;
+      e.preventDefault();
+      s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false };
+      try {
+        i.setPointerCapture(e.pointerId);
+      } catch {
+      }
+      addEventListener("keydown", onKey, true);
+      document.addEventListener("pointerlockchange", onLock);
+    });
+    i.addEventListener("pointermove", (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      s.dy += typeof e.movementY === "number" ? e.movementY : e.clientY - s.y;
+      s.y = e.clientY;
+      if (!s.moved) {
+        if (Math.abs(s.dy) <= 3) return;
+        s.moved = true;
+        setDraft(true);
+        try {
+          i.requestPointerLock?.()?.catch?.(() => {
+          });
+        } catch {
+        }
+      }
+      const v = scrubValue(s.start, s.dy, parseFloat(i.step) || 1, {
+        shift: e.shiftKey,
+        alt: e.altKey,
+        min: lim(i.min),
+        max: lim(i.max)
+      });
+      if (String(v) === i.value) return;
+      i.value = v;
+      i.dispatchEvent(new Event("input"));
+    });
+    i.addEventListener("mousedown", (e) => {
+      if (s) e.preventDefault();
+    });
+    i.addEventListener("pointerup", end);
+    i.addEventListener("pointercancel", end);
+    i.addEventListener("lostpointercapture", () => {
+      if (s && document.pointerLockElement !== i) end();
+    });
   }
   function sel(obj, key, options, { id, on = "obj", after } = {}) {
     const s = el("select");

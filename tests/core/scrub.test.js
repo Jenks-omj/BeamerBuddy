@@ -14,3 +14,6 @@ test('limits apply', () => {
   assert.equal(scrubValue(-89, 40, 1, { min: -90 }), -90);
 });
 test('no floating dust', () => assert.equal(scrubValue(0.1, -8, 0.1), 0.3));
+
+test('a start with more decimals than the step keeps them, so each step is exactly one step (feet)', () =>
+  assert.equal(scrubValue(9.843, -4, 0.5), 10.343));

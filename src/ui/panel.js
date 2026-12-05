@@ -2,7 +2,8 @@
 import { rebuildModel } from '../scene/model.js';
 import { fromD, toD } from '../state/bound.js';
 import { save, saveTab } from '../state/storage.js';
-import { S, setTabValue, tab } from '../state/live.js';
+import { scrubValue } from '../core/scrub.js';
+import { S, setDraft, setTabValue, tab } from '../state/live.js';
 import { $, el } from './dom.js';
 import { HELP_BY_LABEL, help } from './help.js';
 import { dirty } from './loop.js';
@@ -83,7 +84,97 @@ export function num(obj, key, { kind = 'len', step, min, max, id, on = 'obj', af
   i.addEventListener('change', () => {
     i.value = toV(obj[key]);
   }); /* show the clamped value once editing ends */
+  scrubbable(i);
   return i;
+}
+const SCRUB_HINT = 'Drag up or down to change · Shift: faster · Alt: finer';
+/* the spinner arrows at the field's right edge keep their own clicks */
+const SPIN_W = 18;
+/* drag up or down on a number field to slide its value; a plain click still opens it for typing. Each step goes
+   through the field's own input handler (units, limits, after, changed) in the draft display, and letting go commits
+   it once with a change event, as Enter or leaving the field would */
+function scrubbable(i) {
+  i.title = SCRUB_HINT;
+  let s = null;
+  const lim = (a) => (a === '' ? undefined : parseFloat(a));
+  const end = () => {
+    if (!s) return;
+    const was = s;
+    s = null;
+    removeEventListener('keydown', onKey, true);
+    document.removeEventListener('pointerlockchange', onLock);
+    if (document.pointerLockElement === i) document.exitPointerLock?.();
+    if (i.hasPointerCapture?.(was.id)) i.releasePointerCapture(was.id);
+    if (was.moved) {
+      setDraft(false);
+      dirty.surf = dirty.objs = dirty.compute = true;
+      i.dispatchEvent(new Event('change'));
+    } else {
+      i.focus();
+      i.select();
+    }
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape' && s) {
+      e.preventDefault();
+      e.stopPropagation();
+      end();
+    }
+  };
+  /* the browser ends pointer lock on Escape (or when it is refused part-way): treat that as letting go */
+  const onLock = () => {
+    if (s && s.locked && document.pointerLockElement !== i) end();
+    else if (s && document.pointerLockElement === i) s.locked = true;
+  };
+  i.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || e.button !== 0 || document.activeElement === i) return;
+    if (e.clientX > i.getBoundingClientRect().right - SPIN_W) return;
+    const start = parseFloat(i.value);
+    if (!isFinite(start)) return;
+    e.preventDefault();
+    s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false };
+    try {
+      i.setPointerCapture(e.pointerId);
+    } catch {
+      /* the pointer is already gone (or was never a real one): the moves still reach the field directly */
+    }
+    addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerlockchange', onLock);
+  });
+  i.addEventListener('pointermove', (e) => {
+    if (!s || e.pointerId !== s.id) return;
+    s.dy += typeof e.movementY === 'number' ? e.movementY : e.clientY - s.y;
+    s.y = e.clientY;
+    if (!s.moved) {
+      if (Math.abs(s.dy) <= 3) return;
+      s.moved = true;
+      setDraft(true);
+      try {
+        i.requestPointerLock?.()?.catch?.(() => {});
+      } catch {
+        /* no pointer lock here (an embedded page, say): raw movement still scrubs */
+      }
+    }
+    const v = scrubValue(s.start, s.dy, parseFloat(i.step) || 1, {
+      shift: e.shiftKey,
+      alt: e.altKey,
+      min: lim(i.min),
+      max: lim(i.max),
+    });
+    if (String(v) === i.value) return;
+    i.value = v;
+    i.dispatchEvent(new Event('input'));
+  });
+  /* some browsers still focus on the mouse press after a cancelled pointerdown: hold the field shut until it's known */
+  i.addEventListener('mousedown', (e) => {
+    if (s) e.preventDefault();
+  });
+  i.addEventListener('pointerup', end);
+  i.addEventListener('pointercancel', end);
+  i.addEventListener('lostpointercapture', () => {
+    /* pointer lock takes the capture over: only a capture lost without the lock ends the drag */
+    if (s && document.pointerLockElement !== i) end();
+  });
 }
 export function sel(obj, key, options, { id, on = 'obj', after } = {}) {
   const s = el('select');
