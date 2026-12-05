@@ -495,7 +495,7 @@ input[type='text'] {
   min-width: 0;
 }
 /* number fields can be dragged up or down; once open for typing they show the text cursor */
-input[type='number']:not(:focus) {
+input[type='number']:not(:focus):not(:disabled):not([readonly]) {
   cursor: ns-resize;
 }
 .lbl {
@@ -16819,6 +16819,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   }
   var SCRUB_HINT = "Drag up or down to change · Shift: faster · Alt: finer";
   var SPIN_W = 18;
+  var modOf = (e) => e.shiftKey ? "shift" : e.altKey ? "alt" : "";
   function scrubbable(i) {
     i.title = SCRUB_HINT;
     let s = null;
@@ -16829,7 +16830,16 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       s = null;
       removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerlockchange", onLock);
+      document.removeEventListener("pointermove", onGone, true);
+      document.removeEventListener("pointerup", end, true);
       if (document.pointerLockElement === i) document.exitPointerLock?.();
+      else if (was.lockReq) {
+        const late = () => {
+          document.removeEventListener("pointerlockchange", late);
+          if (document.pointerLockElement === i && !s) document.exitPointerLock?.();
+        };
+        document.addEventListener("pointerlockchange", late);
+      }
       if (i.hasPointerCapture?.(was.id)) i.releasePointerCapture(was.id);
       if (was.moved) {
         setDraft(false);
@@ -16847,32 +16857,47 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         end();
       }
     };
+    const onGone = () => {
+      if (s && !i.isConnected) end();
+    };
     const onLock = () => {
       if (s && s.locked && document.pointerLockElement !== i) end();
       else if (s && document.pointerLockElement === i) s.locked = true;
     };
     i.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch" || e.button !== 0 || document.activeElement === i) return;
+      if (i.disabled || i.readOnly) return;
       if (e.clientX > i.getBoundingClientRect().right - SPIN_W) return;
       const start = parseFloat(i.value);
       if (!isFinite(start)) return;
       e.preventDefault();
-      s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false };
+      s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false, lockReq: false, mod: modOf(e) };
       try {
         i.setPointerCapture(e.pointerId);
       } catch {
       }
       addEventListener("keydown", onKey, true);
       document.addEventListener("pointerlockchange", onLock);
+      document.addEventListener("pointermove", onGone, true);
+      document.addEventListener("pointerup", end, true);
     });
     i.addEventListener("pointermove", (e) => {
       if (!s || e.pointerId !== s.id) return;
+      const mod = modOf(e);
+      if (mod !== s.mod) {
+        s.mod = mod;
+        s.start = parseFloat(i.value);
+        s.dy = 0;
+      }
       s.dy += typeof e.movementY === "number" ? e.movementY : e.clientY - s.y;
       s.y = e.clientY;
       if (!s.moved) {
         if (Math.abs(s.dy) <= 3) return;
         s.moved = true;
         setDraft(true);
+        const a = document.activeElement;
+        if (a && a !== i && a !== document.body) a.blur?.();
+        s.lockReq = true;
         try {
           i.requestPointerLock?.()?.catch?.(() => {
           });

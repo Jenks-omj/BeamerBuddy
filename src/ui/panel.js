@@ -90,6 +90,7 @@ export function num(obj, key, { kind = 'len', step, min, max, id, on = 'obj', af
 const SCRUB_HINT = 'Drag up or down to change · Shift: faster · Alt: finer';
 /* the spinner arrows at the field's right edge keep their own clicks */
 const SPIN_W = 18;
+const modOf = (e) => (e.shiftKey ? 'shift' : e.altKey ? 'alt' : '');
 /* drag up or down on a number field to slide its value; a plain click still opens it for typing. Each step goes
    through the field's own input handler (units, limits, after, changed) in the draft display, and letting go commits
    it once with a change event, as Enter or leaving the field would */
@@ -103,7 +104,17 @@ function scrubbable(i) {
     s = null;
     removeEventListener('keydown', onKey, true);
     document.removeEventListener('pointerlockchange', onLock);
+    document.removeEventListener('pointermove', onGone, true);
+    document.removeEventListener('pointerup', end, true);
     if (document.pointerLockElement === i) document.exitPointerLock?.();
+    else if (was.lockReq) {
+      /* a quick flick can end before the lock it asked for arrives: give it straight back so the cursor never vanishes */
+      const late = () => {
+        document.removeEventListener('pointerlockchange', late);
+        if (document.pointerLockElement === i && !s) document.exitPointerLock?.();
+      };
+      document.addEventListener('pointerlockchange', late);
+    }
     if (i.hasPointerCapture?.(was.id)) i.releasePointerCapture(was.id);
     if (was.moved) {
       setDraft(false);
@@ -121,6 +132,10 @@ function scrubbable(i) {
       end();
     }
   };
+  /* the field was taken out of the page mid-drag (the panel redrew): let go so the draft display ends */
+  const onGone = () => {
+    if (s && !i.isConnected) end();
+  };
   /* the browser ends pointer lock on Escape (or when it is refused part-way): treat that as letting go */
   const onLock = () => {
     if (s && s.locked && document.pointerLockElement !== i) end();
@@ -128,11 +143,12 @@ function scrubbable(i) {
   };
   i.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' || e.button !== 0 || document.activeElement === i) return;
+    if (i.disabled || i.readOnly) return;
     if (e.clientX > i.getBoundingClientRect().right - SPIN_W) return;
     const start = parseFloat(i.value);
     if (!isFinite(start)) return;
     e.preventDefault();
-    s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false };
+    s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false, lockReq: false, mod: modOf(e) };
     try {
       i.setPointerCapture(e.pointerId);
     } catch {
@@ -140,15 +156,28 @@ function scrubbable(i) {
     }
     addEventListener('keydown', onKey, true);
     document.addEventListener('pointerlockchange', onLock);
+    document.addEventListener('pointermove', onGone, true);
+    document.addEventListener('pointerup', end, true);
   });
   i.addEventListener('pointermove', (e) => {
     if (!s || e.pointerId !== s.id) return;
+    /* Shift or Alt pressed or let go mid-drag: carry on from where the value is, so it never jumps */
+    const mod = modOf(e);
+    if (mod !== s.mod) {
+      s.mod = mod;
+      s.start = parseFloat(i.value);
+      s.dy = 0;
+    }
     s.dy += typeof e.movementY === 'number' ? e.movementY : e.clientY - s.y;
     s.y = e.clientY;
     if (!s.moved) {
       if (Math.abs(s.dy) <= 3) return;
       s.moved = true;
       setDraft(true);
+      /* a field still open for typing elsewhere commits now, so arrow keys and its own change don't wait behind this one */
+      const a = document.activeElement;
+      if (a && a !== i && a !== document.body) a.blur?.();
+      s.lockReq = true;
       try {
         i.requestPointerLock?.()?.catch?.(() => {});
       } catch {
