@@ -1,7 +1,8 @@
 // Handles over the 3D view. The aim dot sits where the selected projector's picture centre lands; drag it and the
-// projector turns and tilts so the centre follows the pointer. The projector itself never moves. Escape mid-drag puts
-// it back as it was. Everything the dot does can also be typed in the card's Turn and Tilt fields.
-import { aimAngles, heightOnVertical } from '../core/aim.js';
+// projector turns and tilts so the centre follows the pointer (in Top view it only turns). The projector itself never
+// moves. Escape mid-drag puts it back as it was. Everything the dot does can also be typed in the card's Turn and Tilt
+// fields, so the handles are left out of the tab order.
+import { aimAngles, heightOnVertical, turnAngle } from '../core/aim.js';
 import { castRay, rayBegin, rayEnd } from '../scene/beams.js';
 import { PJ, prep } from '../scene/compute.js';
 import { ceilAt } from '../scene/collide.js';
@@ -22,9 +23,9 @@ import { crowdTool } from './panels/crowds.js';
 const MISS = 10;
 /* the dot's radius in pixels: a 28 px hit target */
 const DOT_R = 14;
-const LABEL = "Aim: drag where the picture's centre should land";
+const LABEL = "Aim: drag where the picture's centre should land (or use Turn and Tilt in the card)";
 const FAR = "Can't aim that far with this lens shift";
-const HLABEL = 'Height: drag up or down';
+const HLABEL = 'Height: drag up or down (or use Height in the card)';
 /* metres above the lens to put the height arrow, and the least gap left under the ceiling */
 const ARROW_UP = 0.6,
   CEIL_GAP = 0.1;
@@ -45,6 +46,7 @@ export function initHandles() {
   const layer = $('#handles');
   dot = el('button', 'aimdot');
   dot.type = 'button';
+  dot.tabIndex = -1;
   dot.hidden = true;
   dot.setAttribute('aria-label', LABEL);
   dot.title = LABEL;
@@ -52,6 +54,7 @@ export function initHandles() {
   wire(dot, grab, move);
   arrow = el('button', 'hhandle');
   arrow.type = 'button';
+  arrow.tabIndex = -1;
   arrow.hidden = true;
   arrow.setAttribute('aria-label', HLABEL);
   arrow.title = HLABEL;
@@ -80,6 +83,10 @@ function wire(btn, down, move) {
   btn.addEventListener('pointermove', move);
   btn.addEventListener('pointerup', () => release(false));
   btn.addEventListener('pointercancel', () => release(true));
+  /* the hold lost some other way (the handle hidden, say): put things back, so orbit and picking never stay off */
+  btn.addEventListener('lostpointercapture', (e) => {
+    if (handleDrag && e.pointerId === handleDrag.id) release(true);
+  });
 }
 /* the part of a press every handle shares: the 3D view's own pick, orbit and deselect never see it, the pointer is
    held, and the camera stays still until let go */
@@ -224,16 +231,18 @@ function moveHeight(e) {
   dirty.objs = true;
   dirty.compute = true;
 }
-/* turn and tilt p so its picture centre lands on the world point pt; true when it can */
-function aimAt(p, pt) {
+/* turn and tilt p so its picture centre lands on the world point pt (with turnOnly, turn it toward pt and keep its
+   tilt); true when it can */
+function aimAt(p, pt, turnOnly) {
   const q = prep()[S.projectors.indexOf(p)];
   if (!q) return true;
-  const { yaw, pitch, reached } = aimAngles(pt.clone().sub(lensPos(p)), {
-    cx: q.cx,
-    cy: q.cy,
-    roll: p.roll,
-    pitch: p.pitch,
-  });
+  const o = { cx: q.cx, cy: q.cy, roll: p.roll, pitch: p.pitch, yaw: p.yaw };
+  const d = pt.clone().sub(lensPos(p));
+  if (turnOnly) {
+    p.yaw = turnAngle(d, o).yaw;
+    return true;
+  }
+  const { yaw, pitch, reached } = aimAngles(d, o);
   p.yaw = yaw;
   p.pitch = pitch;
   return reached;
@@ -246,6 +255,12 @@ function missPoint({ origin, direction }, L) {
     b = w.dot(direction),
     disc = b * b - w.lengthSq() + MISS * MISS;
   return origin.clone().addScaledVector(direction, Math.max(0, disc >= 0 ? -b + Math.sqrt(disc) : -b));
+}
+/* where the pointer's ray meets the floor level under p, or null when it doesn't */
+function floorPoint(p) {
+  const pt = new THREE.Vector3();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -baseAt(p.x, p.z, p.lvl));
+  return ray.ray.intersectPlane(plane, pt);
 }
 function move(e) {
   const h = handleDrag;
@@ -262,7 +277,10 @@ function move(e) {
   if (!hit) missAt.set(h.p.id, h.pt.distanceTo(L));
   h.key = hit ? hit.key : null;
   h.moved = true;
-  const far = !aimAt(h.p, h.pt);
+  /* Top view looks straight down, so up and down can't be shown: the dot only turns the projector, toward the
+     pointer's spot on the floor under it, and the tilt stays as it is */
+  h.turn = camMode === 'top' ? floorPoint(h.p) || h.pt : null;
+  const far = !aimAt(h.p, h.turn || h.pt, !!h.turn);
   if (far !== h.far) {
     h.far = far;
     $('#hint').textContent = far ? FAR : h.hint;
@@ -307,11 +325,7 @@ function release(cancel) {
     dirty.compute = true;
     return;
   }
-  if (p.autoMount) {
-    applyAutoMount(p);
-    /* a new mounting can change roll or shift: aim once more from there */
-    aimAt(p, h.pt);
-  }
+  /* the new target first, so auto mounting is checked against it */
   const scr = h.key && h.key.startsWith('scr:') ? S.screens.find((s) => s.id === h.key.slice(4)) : null;
   if (scr) {
     p.target = scr.id;
@@ -319,6 +333,11 @@ function release(cancel) {
   } else {
     p.target = 'auto';
     if (h.target !== 'auto') toast(`${p.name} now targets whatever the beam hits.`);
+  }
+  if (p.autoMount) {
+    applyAutoMount(p);
+    /* a new mounting can change roll or shift: aim once more from there, with the optics worked out afresh */
+    aimAt(p, h.turn || h.pt, !!h.turn);
   }
   changed('obj');
   render();

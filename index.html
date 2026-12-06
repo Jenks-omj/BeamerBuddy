@@ -9856,7 +9856,7 @@ textarea.notes {
   var D2R2 = Math.PI / 180;
   var r2 = (x) => Math.round(x * 100) / 100 + 0;
   function aimAngles(d, { cx, cy, roll, pitch }) {
-    const rr = roll * D2R2, c0 = { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
+    const c0 = rolled(cx, cy, roll);
     const len = Math.hypot(d.x, d.y, d.z) || 1, n = Math.hypot(c0.x, c0.y, c0.z);
     const A = c0.y, B = -c0.z, k = n * d.y / len, R = Math.hypot(A, B);
     let P = null;
@@ -9868,11 +9868,27 @@ textarea.notes {
     }
     const reached = P != null;
     if (!reached) P = k < 0 ? -90 : 90;
-    const p = P * D2R2, vz = c0.y * Math.sin(p) + c0.z * Math.cos(p), vx = c0.x;
+    const { vx, vz } = level(c0, P);
+    return { yaw: yawFor(d, vx, vz), pitch: r2(P), reached };
+  }
+  function turnAngle(d, { cx, cy, roll, pitch, yaw }) {
+    const { vx, vz } = level(rolled(cx, cy, roll), pitch);
+    if (Math.hypot(vx, vz) < 1e-9 || Math.hypot(d.x, d.z) < 1e-9) return { yaw, reached: false };
+    return { yaw: yawFor(d, vx, vz), reached: true };
+  }
+  function rolled(cx, cy, roll) {
+    const rr = roll * D2R2;
+    return { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
+  }
+  function level(c0, P) {
+    const p = P * D2R2;
+    return { vx: c0.x, vz: c0.y * Math.sin(p) + c0.z * Math.cos(p) };
+  }
+  function yawFor(d, vx, vz) {
     let yaw = Math.atan2(d.x, d.z) / D2R2 - Math.atan2(vx, vz) / D2R2;
     yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
     if (yaw === -180) yaw = 180;
-    return { yaw: r2(yaw), pitch: r2(P), reached };
+    return r2(yaw);
   }
   function heightOnVertical(o, dir, px, pz) {
     const len = Math.hypot(dir.x, dir.y, dir.z);
@@ -14428,9 +14444,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   // src/ui/handles.js
   var MISS = 10;
   var DOT_R = 14;
-  var LABEL = "Aim: drag where the picture's centre should land";
+  var LABEL = "Aim: drag where the picture's centre should land (or use Turn and Tilt in the card)";
   var FAR = "Can't aim that far with this lens shift";
-  var HLABEL = "Height: drag up or down";
+  var HLABEL = "Height: drag up or down (or use Height in the card)";
   var ARROW_UP = 0.6;
   var CEIL_GAP = 0.1;
   var handleDrag = null;
@@ -14445,6 +14461,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const layer = $("#handles");
     dot = el("button", "aimdot");
     dot.type = "button";
+    dot.tabIndex = -1;
     dot.hidden = true;
     dot.setAttribute("aria-label", LABEL);
     dot.title = LABEL;
@@ -14452,6 +14469,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     wire(dot, grab, move);
     arrow = el("button", "hhandle");
     arrow.type = "button";
+    arrow.tabIndex = -1;
     arrow.hidden = true;
     arrow.setAttribute("aria-label", HLABEL);
     arrow.title = HLABEL;
@@ -14478,6 +14496,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     btn2.addEventListener("pointermove", move2);
     btn2.addEventListener("pointerup", () => release(false));
     btn2.addEventListener("pointercancel", () => release(true));
+    btn2.addEventListener("lostpointercapture", (e) => {
+      if (handleDrag && e.pointerId === handleDrag.id) release(true);
+    });
   }
   function hold(btn2, e, state) {
     e.preventDefault();
@@ -14607,15 +14628,16 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     dirty.objs = true;
     dirty.compute = true;
   }
-  function aimAt2(p, pt) {
+  function aimAt2(p, pt, turnOnly) {
     const q = prep()[S.projectors.indexOf(p)];
     if (!q) return true;
-    const { yaw, pitch, reached } = aimAngles(pt.clone().sub(lensPos(p)), {
-      cx: q.cx,
-      cy: q.cy,
-      roll: p.roll,
-      pitch: p.pitch
-    });
+    const o = { cx: q.cx, cy: q.cy, roll: p.roll, pitch: p.pitch, yaw: p.yaw };
+    const d = pt.clone().sub(lensPos(p));
+    if (turnOnly) {
+      p.yaw = turnAngle(d, o).yaw;
+      return true;
+    }
+    const { yaw, pitch, reached } = aimAngles(d, o);
     p.yaw = yaw;
     p.pitch = pitch;
     return reached;
@@ -14623,6 +14645,11 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function missPoint({ origin, direction }, L) {
     const w = origin.clone().sub(L), b = w.dot(direction), disc = b * b - w.lengthSq() + MISS * MISS;
     return origin.clone().addScaledVector(direction, Math.max(0, disc >= 0 ? -b + Math.sqrt(disc) : -b));
+  }
+  function floorPoint(p) {
+    const pt = new THREE.Vector3();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -baseAt(p.x, p.z, p.lvl));
+    return ray.ray.intersectPlane(plane, pt);
   }
   function move(e) {
     const h = handleDrag;
@@ -14638,7 +14665,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (!hit) missAt.set(h.p.id, h.pt.distanceTo(L));
     h.key = hit ? hit.key : null;
     h.moved = true;
-    const far = !aimAt2(h.p, h.pt);
+    h.turn = camMode === "top" ? floorPoint(h.p) || h.pt : null;
+    const far = !aimAt2(h.p, h.turn || h.pt, !!h.turn);
     if (far !== h.far) {
       h.far = far;
       $("#hint").textContent = far ? FAR : h.hint;
@@ -14682,10 +14710,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dirty.compute = true;
       return;
     }
-    if (p.autoMount) {
-      applyAutoMount(p);
-      aimAt2(p, h.pt);
-    }
     const scr = h.key && h.key.startsWith("scr:") ? S.screens.find((s) => s.id === h.key.slice(4)) : null;
     if (scr) {
       p.target = scr.id;
@@ -14693,6 +14717,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     } else {
       p.target = "auto";
       if (h.target !== "auto") toast(`${p.name} now targets whatever the beam hits.`);
+    }
+    if (p.autoMount) {
+      applyAutoMount(p);
+      aimAt2(p, h.turn || h.pt, !!h.turn);
     }
     changed("obj");
     render();

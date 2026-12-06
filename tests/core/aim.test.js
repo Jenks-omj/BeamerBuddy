@@ -2,7 +2,7 @@
 // (Euler 'YXZ', picture centre ray f + cx·r + cy·u), so the round trip is written out here with plain trig.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimAngles, heightOnVertical } from '../../src/core/aim.js';
+import { aimAngles, heightOnVertical, turnAngle } from '../../src/core/aim.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) <= 0.01, `${msg || ''} ${a} vs ${b}`);
 const O = { cx: 0, cy: 0, roll: 0, pitch: 0 };
@@ -52,3 +52,34 @@ test('height: vertical ray is null', () =>
   assert.equal(heightOnVertical({ x: 0, y: 2, z: 5 }, { x: 0, y: 1, z: 0 }, 0, 0), null));
 test('height: line behind the ray is null', () =>
   assert.equal(heightOnVertical({ x: 0, y: 2, z: 5 }, { x: 0, y: 0, z: 1 }, 0, 0), null));
+
+/* Top view: the aim dot turns the projector only. turnAngle keeps the pitch and finds the yaw that points the picture
+   centre's horizontal direction at the target's */
+test('turn only: a point to the left is yaw 90, whatever its height; pitch is not touched', () => {
+  const t = turnAngle({ x: -1, y: -5, z: 0 }, { ...O, pitch: -10, yaw: 3 });
+  assert.deepEqual(t, { yaw: 90, reached: true });
+});
+test('turn only: the centre lands in the target direction for any pitch, shift and roll', () => {
+  for (const [cx, cy, roll, pitch] of [
+    [0, 0, 0, -20],
+    [0.1, 0.4, 0, 15],
+    [-0.2, 0.3, 180, -35],
+    [0.05, -0.5, 90, 60],
+  ]) {
+    const d = { x: 2, y: -1, z: 3 };
+    const { yaw } = turnAngle(d, { cx, cy, roll, pitch, yaw: 0 });
+    const c = centreDir(yaw, pitch, roll, cx, cy);
+    /* the centre's horizontal direction is d's */
+    near(Math.atan2(c.x, c.z) / D2R, Math.atan2(d.x, d.z) / D2R, `${cx} ${cy} ${roll} ${pitch}`);
+  }
+});
+test('turn only: agrees with aimAngles at the pitch aimAngles finds', () => {
+  const d = { x: 1, y: -0.5, z: -2 },
+    o = { cx: 0.1, cy: 0.3, roll: 0, pitch: 0 };
+  const a = aimAngles(d, o);
+  near(turnAngle(d, { ...o, pitch: a.pitch, yaw: 0 }).yaw, a.yaw);
+});
+test('turn only: a centre pointing straight down cannot be turned; the yaw is kept', () =>
+  assert.deepEqual(turnAngle({ x: 1, y: 0, z: 0 }, { ...O, pitch: -90, yaw: 12 }), { yaw: 12, reached: false }));
+test('turn only: a target straight below the lens keeps the yaw', () =>
+  assert.deepEqual(turnAngle({ x: 0, y: -3, z: 0 }, { ...O, pitch: -10, yaw: 12 }), { yaw: 12, reached: false }));

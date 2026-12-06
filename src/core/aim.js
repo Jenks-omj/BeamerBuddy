@@ -8,8 +8,7 @@ const r2 = (x) => Math.round(x * 100) / 100 + 0;
 /* d: world direction from the lens to the target (any length). cx, cy: picture-centre offsets. pitch: the current
    pitch, to choose between the two solutions. reached is false when no pitch within ±90° lands on d */
 export function aimAngles(d, { cx, cy, roll, pitch }) {
-  const rr = roll * D2R,
-    c0 = { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
+  const c0 = rolled(cx, cy, roll);
   const len = Math.hypot(d.x, d.y, d.z) || 1,
     n = Math.hypot(c0.x, c0.y, c0.z);
   /* A cos P + B sin P = k */
@@ -27,13 +26,35 @@ export function aimAngles(d, { cx, cy, roll, pitch }) {
   }
   const reached = P != null;
   if (!reached) P = k < 0 ? -90 : 90;
-  const p = P * D2R,
-    vz = c0.y * Math.sin(p) + c0.z * Math.cos(p),
-    vx = c0.x;
+  const { vx, vz } = level(c0, P);
+  return { yaw: yawFor(d, vx, vz), pitch: r2(P), reached };
+}
+
+/* Top view: turn only. The yaw that points the picture centre's horizontal direction at d's, keeping pitch as it is.
+   reached is false, and yaw is kept, when either has no horizontal direction (the centre points straight up or down,
+   or d is straight above or below the lens) */
+export function turnAngle(d, { cx, cy, roll, pitch, yaw }) {
+  const { vx, vz } = level(rolled(cx, cy, roll), pitch);
+  if (Math.hypot(vx, vz) < 1e-9 || Math.hypot(d.x, d.z) < 1e-9) return { yaw, reached: false };
+  return { yaw: yawFor(d, vx, vz), reached: true };
+}
+
+/* the picture-centre direction before turning and tilting: (cx, cy, −1) rolled */
+function rolled(cx, cy, roll) {
+  const rr = roll * D2R;
+  return { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
+}
+/* its horizontal part once tilted by pitch P (degrees) */
+function level(c0, P) {
+  const p = P * D2R;
+  return { vx: c0.x, vz: c0.y * Math.sin(p) + c0.z * Math.cos(p) };
+}
+/* the yaw that turns the horizontal direction (vx, vz) onto d's, in (−180, 180], to 0.01° */
+function yawFor(d, vx, vz) {
   let yaw = Math.atan2(d.x, d.z) / D2R - Math.atan2(vx, vz) / D2R;
   yaw = ((((yaw + 180) % 360) + 360) % 360) - 180;
   if (yaw === -180) yaw = 180;
-  return { yaw: r2(yaw), pitch: r2(P), reached };
+  return r2(yaw);
 }
 
 /* y of the point on the vertical line through (px, pz) nearest the ray o + t·dir (t ≥ 0); null when the ray is within
