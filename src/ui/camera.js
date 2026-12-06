@@ -13,7 +13,6 @@ import { $, toast } from './dom.js';
 import { guideDown, guideMove, guideTool, guideUp, setGuideTool, snapToGuides } from './guides.js';
 import { dirty } from './loop.js';
 import { measDown, measMove, measTool, measUp } from './measure.js';
-import { unlockMoved } from './lock.js';
 import { applyAutoMount } from './mounting.js';
 import { changed, render, select } from './panel.js';
 import { crowdDown, crowdMove, crowdTool, crowdUp } from './panels/crowds.js';
@@ -242,7 +241,6 @@ export const endDrag = () => {
   controls.enabled = camMode === 'orbit' || camMode === 'top';
   setDraft(false);
   if (was.moved) {
-    if (was.pk.kind === 'proj') unlockMoved(was.obj);
     if (was.pk.kind === 'proj' && was.obj.autoMount) applyAutoMount(was.obj);
     changed(was.pk.kind === 'scr' || was.pk.kind === 'rsr' ? 'surf' : 'obj');
     render();

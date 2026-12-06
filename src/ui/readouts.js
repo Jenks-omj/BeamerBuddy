@@ -13,7 +13,6 @@ import { projCenter } from './mounting.js';
 import { crowdOf, shadowGroups, shadowText } from './panels/crowds.js';
 import { lensSuggest, targetScreen } from './panels/projectors.js';
 import { buildReportTables, projWarnings } from './panels/report.js';
-import { lockNote } from './lock.js';
 import { wallWarning } from '../scene/collide.js';
 /* ---------- live readouts ---------- */
 export function setRO(k, html) {
@@ -172,11 +171,6 @@ export function updateReadouts() {
       );
     }
     setRO('pshift', shiftMeter(p));
-    /* only when it changes: the note is a live region, and rewriting it re-announces it to screen readers */
-    const ln = esc(lockNote(p));
-    document.querySelectorAll('[data-ro="plock"]').forEach((e) => {
-      if (e.innerHTML !== ln) e.innerHTML = ln;
-    });
     setRO('pverdict', projVerdict(p));
     const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(' ' + p.name + ' ')));
     setRO('pwarn', ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(''));

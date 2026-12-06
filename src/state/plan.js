@@ -295,6 +295,8 @@ export function withDefaults(o) {
     o.dist = 'sel';
     o.dimsV = 1;
   }
+  /* lock-to-screen was removed: drop any lock an older plan saved, leaving the projector where it was */
+  if (Array.isArray(o.projectors)) o.projectors.forEach((p) => delete p.lock);
   if (o.snap == null) o.snap = true;
   if (o.guideText == null) o.guideText = true;
   return o;

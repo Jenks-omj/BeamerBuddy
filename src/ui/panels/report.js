@@ -13,8 +13,6 @@ import { RUN_NAME, guideText } from '../guides.js';
 import { endName, endPos, measInfo } from '../measure.js';
 import { MOUNTS, isPortrait, mountOf, wrap180 } from '../mounting.js';
 import { btn, panel, render, sec } from '../panel.js';
-import { reasonText } from '../../core/follow.js';
-import { lockScreen, lockState } from '../lock.js';
 import { wallWarning } from '../../scene/collide.js';
 import { shadowGroups, shadowText } from './crowds.js';
 import { compareCols, compareHTML, renderOptions, renderProposal, venueText } from './options.js';
@@ -137,13 +135,6 @@ export function projWarnings(p) {
   if (!st.hit) out.push({ lvl: 'bad', t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
   const ww = wallWarning(p, 'proj');
   if (ww) out.push({ lvl: 'warn', t: ww });
-  const ls = p.lock && lockState(p),
-    lsc = p.lock && lockScreen(p);
-  if (ls && !ls.ok && lsc)
-    out.push({
-      lvl: 'bad',
-      t: `${p.name} no longer fills ${lsc.name} (${reasonText(ls.reason, p.lock.maxOff)}). Try the lens suggestions below, or unlock it.`,
-    });
   const kq = q.ks;
   if (kq && kq.on) {
     const sp = kq.spec;

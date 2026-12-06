@@ -10,7 +10,6 @@ import { S } from '../state/live.js';
 import { camMode } from './camera.js';
 import { $, el, esc, toast } from './dom.js';
 import { measSegs } from './measure.js';
-import { unlockMoved } from './lock.js';
 import { applyAutoMount, projCenter } from './mounting.js';
 import { changed, render } from './panel.js';
 import { crowdSegs } from './panels/crowds.js';
@@ -291,7 +290,6 @@ export function applyDim(dim, part, v) {
     o.x = +o.x.toFixed(4);
     o.z = +o.z.toFixed(4);
   }
-  if (kind === 'proj') unlockMoved(o);
   if (kind === 'proj' && o.autoMount) applyAutoMount(o, true);
   changed(kind === 'scr' || kind === 'rsr' ? 'surf' : 'obj');
   render();

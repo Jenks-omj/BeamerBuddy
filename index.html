@@ -8772,6 +8772,7 @@ textarea.notes {
       o.dist = "sel";
       o.dimsV = 1;
     }
+    if (Array.isArray(o.projectors)) o.projectors.forEach((p) => delete p.lock);
     if (o.snap == null) o.snap = true;
     if (o.guideText == null) o.guideText = true;
     return o;
@@ -9582,14 +9583,6 @@ textarea.notes {
     if (P.some((p) => outside(p))) return `${n} is outside the room.` + HINT;
     if (insideMesh(P[4])) return `${n} is inside a wall or behind one.` + HINT;
     return null;
-  }
-  function projClear(L, c) {
-    if (!hasMesh()) return true;
-    const o = V(L.x, L.y, L.z);
-    if (probes(o).some((p) => p.t < PROJ_CLR)) return false;
-    const d = V(c.x - L.x, c.y - L.y, c.z - L.z), len = d.length();
-    if (len < 0.1) return true;
-    return !bvhTrace(L.x, L.y, L.z, d.x, d.y, d.z, 1e-6, 1 - 0.05 / len, true);
   }
 
   // src/core/suggest.js
@@ -11508,9 +11501,9 @@ textarea.notes {
     const rs = sec("Stage risers", [
       btn("+ Add riser", () => {
         const A = stageAnchor();
-        const r4 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
-        S.risers.push(r4);
-        S.sel = { kind: "rsr", id: r4.id };
+        const r2 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
+        S.risers.push(r2);
+        S.sel = { kind: "rsr", id: r2.id };
         changed("surf");
         render();
       }),
@@ -11524,21 +11517,21 @@ textarea.notes {
       )
     );
     const rl = el("div", "list");
-    (S.risers || []).forEach((r4) => {
+    (S.risers || []).forEach((r2) => {
       const it = el("button", "item");
       it.type = "button";
-      it.setAttribute("aria-current", S.sel && S.sel.id === r4.id ? "true" : "false");
+      it.setAttribute("aria-current", S.sel && S.sel.id === r2.id ? "true" : "false");
       const d = el("span", "dot");
       d.style.background = "var(--riser-base)";
       d.style.border = "1px solid var(--edge)";
       const mid = el("div");
       mid.style.minWidth = "0";
       mid.append(
-        el("div", "nm", esc(r4.name)),
-        el("div", "sub", `${fmtLen(r4.w, 2)} × ${fmtLen(r4.d, 2)} · ${fmtLen(r4.h, 2)} high`)
+        el("div", "nm", esc(r2.name)),
+        el("div", "sub", `${fmtLen(r2.w, 2)} × ${fmtLen(r2.d, 2)} · ${fmtLen(r2.h, 2)} high`)
       );
       it.append(d, mid, el("div", "ro", ""));
-      it.addEventListener("click", () => select("rsr", r4.id));
+      it.addEventListener("click", () => select("rsr", r2.id));
       rl.append(it);
     });
     if (!(S.risers || []).length) rl.append(el("p", "note", "No risers in this plan."));
@@ -11636,488 +11629,6 @@ textarea.notes {
       panel.append(e);
     }
   }
-
-  // src/core/follow.js
-  var EPS = 1e-9;
-  var OVERFILL = 0.05;
-  function basisOf(yaw, pitch, roll) {
-    const a = Math.cos(pitch * D2R), b = Math.sin(pitch * D2R), c = Math.cos(yaw * D2R), d = Math.sin(yaw * D2R), e = Math.cos(roll * D2R), f = Math.sin(roll * D2R);
-    return {
-      r: v3(c * e + d * f * b, a * f, c * f * b - d * e),
-      u: v3(d * e * b - c * f, a * e, d * f + c * e * b),
-      f: v3(-a * d, b, -a * c)
-    };
-  }
-  function aimOf(dir) {
-    return {
-      yaw: Math.atan2(-dir.x, -dir.z) / D2R,
-      pitch: Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) / D2R
-    };
-  }
-  function offSquare(f, n) {
-    const k = -(f.x * n.x + f.y * n.y + f.z * n.z) / (f.length() * n.length());
-    return Math.acos(Math.max(-1, Math.min(1, k))) / D2R;
-  }
-  function toChip(P, L, B) {
-    const d = P.clone().sub(L), z = d.dot(B.f);
-    return { x: d.dot(B.r) / z, y: d.dot(B.u) / z, front: z > EPS };
-  }
-  var zoomOf = (tr, [a, b]) => b > a ? (tr - a) / (b - a) : 0;
-  var clampLoose = (x, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, x));
-  var inside = (x, lo, hi) => x >= lo - 1e-7 && x <= hi + 1e-7;
-  function fitInPlace(input, pose, opts = {}) {
-    const { pts, range, asp, kw, kh, ss } = input;
-    const [a, b] = range;
-    const B = basisOf(pose.yaw, pose.pitch, pose.roll);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const P of pts) {
-      const q = toChip(P, pose.L, B);
-      if (!q.front) return { ok: false, reason: "behind" };
-      x0 = Math.min(x0, q.x);
-      x1 = Math.max(x1, q.x);
-      y0 = Math.min(y0, q.y);
-      y1 = Math.max(y1, q.y);
-    }
-    const exact = Math.min(x1 > x0 ? kw / (x1 - x0) : Infinity, y1 > y0 ? kh / (y1 - y0) : Infinity);
-    if (exact < a - 1e-7 || exact > b + 1e-7) return { ok: false, reason: "throw" };
-    const trT = Math.max(a, Math.min(b, exact)), trLo = Math.max(a, trT * (1 - OVERFILL));
-    const allowed = (tr) => ({
-      h: [(x1 * tr - kw / 2) * 100, (x0 * tr + kw / 2) * 100],
-      v: [(y1 * tr - kh / 2) * 100 * asp, (y0 * tr + kh / 2) * 100 * asp]
-    });
-    const curH = input.shiftH, curV = input.shiftV;
-    const tryAt = (tr) => {
-      const A = allowed(tr);
-      if (opts.pin) return inside(curH, ...A.h) && inside(curV, ...A.v) ? { shiftH: curH, shiftV: curV } : null;
-      if (ss && ss.fixed) return inside(0, ...A.h) && inside(ss.base, ...A.v) ? { shiftH: 0, shiftV: ss.base } : null;
-      const cands = [
-        [clampLoose(curH, ...A.h), clampLoose(curV, ...A.v)],
-        [clampLoose(0, ...A.h), clampLoose(ss ? ss.base : 0, ...A.v)]
-      ];
-      for (const [h, sv] of cands) {
-        if (!inside(h, ...A.h) || !inside(sv, ...A.v)) continue;
-        if (!ss || shiftUse(ss, sv, h).f <= 1 + 1e-7) return { shiftH: h, shiftV: sv };
-      }
-      return null;
-    };
-    const N = 50;
-    for (let i = 0; i <= N; i++) {
-      const tr = trT - (trT - trLo) * i / N;
-      const s = tryAt(tr);
-      if (s) return { ok: true, tr, zoom: zoomOf(tr, range), ...s };
-      if (trT - trLo < EPS) break;
-    }
-    return { ok: false, reason: "shift" };
-  }
-  var wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180;
-  var trOf = (input) => {
-    const [a, b] = input.range;
-    return a + (b - a) * Math.max(0, Math.min(1, input.zoom));
-  };
-  function lockedAim(input, yaw, pitch) {
-    const k = input.lock;
-    return {
-      yaw: k.pan === "free" ? yaw : k.panDeg,
-      pitch: k.tilt === "free" ? pitch : k.tiltDeg
-    };
-  }
-  function aimAt2(input, L) {
-    const free = [input.lock.pan === "free", input.lock.tilt === "free"];
-    const start = aimOf(input.c.clone().sub(L));
-    let { yaw, pitch } = lockedAim(input, start.yaw, start.pitch);
-    if (!free[0] && !free[1]) return { yaw, pitch };
-    const tr = trOf(input), tx = input.shiftH / 100 / tr, ty = input.shiftV / (100 * input.asp * tr);
-    const err = (y, p) => {
-      const q = toChip(input.c, L, basisOf(y, p, input.roll));
-      return q.front ? [q.x - tx, q.y - ty] : null;
-    };
-    const h = 1e-4;
-    for (let it = 0; it < 8; it++) {
-      const e = err(yaw, pitch);
-      if (!e || Math.hypot(e[0], e[1]) < 1e-9) break;
-      const cols = [];
-      if (free[0]) {
-        const e2 = err(yaw + h, pitch);
-        if (e2) cols.push(["yaw", [(e2[0] - e[0]) / h, (e2[1] - e[1]) / h]]);
-      }
-      if (free[1]) {
-        const e2 = err(yaw, pitch + h);
-        if (e2) cols.push(["pitch", [(e2[0] - e[0]) / h, (e2[1] - e[1]) / h]]);
-      }
-      if (!cols.length) break;
-      if (cols.length === 1) {
-        const [k, j] = cols[0], jj = j[0] * j[0] + j[1] * j[1];
-        if (jj < 1e-12) break;
-        const step = -(j[0] * e[0] + j[1] * e[1]) / jj;
-        if (k === "yaw") yaw += step;
-        else pitch += step;
-      } else {
-        const [a, c] = cols[0][1], [b, d] = cols[1][1], det = a * d - b * c;
-        if (Math.abs(det) < 1e-12) break;
-        yaw += -(d * e[0] - b * e[1]) / det;
-        pitch += -(-c * e[0] + a * e[1]) / det;
-      }
-      pitch = Math.max(-90, Math.min(90, pitch));
-    }
-    return { yaw, pitch };
-  }
-  function inPlace(input, L, opts) {
-    const n = input.n, maxOff = input.lock.maxOff, roll = input.roll;
-    const offOf = (a) => offSquare(basisOf(a.yaw, a.pitch, roll).f, n);
-    const okOff = (a) => opts.ignoreMaxOff || offOf(a) <= maxOff + 1e-9;
-    const done = (step, a, r) => ({
-      kind: "adjust",
-      step,
-      zoom: r.zoom,
-      tr: r.tr,
-      shiftH: r.shiftH,
-      shiftV: r.shiftV,
-      yaw: a.yaw,
-      pitch: a.pitch,
-      off: offOf(a)
-    });
-    const base = lockedAim(input, input.yaw, input.pitch);
-    const turned = Math.abs(wrap(base.yaw - input.yaw)) > 1e-9 || Math.abs(base.pitch - input.pitch) > 1e-9;
-    let reason = "angle";
-    if (okOff(base)) {
-      const pose = { L, roll, ...base };
-      const r1 = fitInPlace(input, pose, { pin: true });
-      if (r1.ok) return done(turned ? "aim" : "zoom", base, r1);
-      const r22 = fitInPlace(input, pose);
-      if (r22.ok) return done(turned ? "aim" : "shift", base, r22);
-      reason = r22.reason;
-    }
-    if (input.lock.pan !== "free" && input.lock.tilt !== "free") return { reason };
-    const T = aimAt2(input, L);
-    let aim = T;
-    if (!okOff(T)) {
-      const S0 = aimOf(n.clone().negate()), S2 = lockedAim(input, S0.yaw, S0.pitch);
-      if (!okOff(S2)) return { reason: "angle" };
-      const at = (t) => ({ yaw: S2.yaw + wrap(T.yaw - S2.yaw) * t, pitch: S2.pitch + (T.pitch - S2.pitch) * t });
-      let lo = 0, hi = 1;
-      for (let i = 0; i < 30; i++) {
-        const m = (lo + hi) / 2;
-        if (okOff(at(m))) lo = m;
-        else hi = m;
-      }
-      aim = at(lo);
-      reason = "angle";
-    }
-    const r32 = fitInPlace(input, { L, roll, ...aim });
-    if (r32.ok) return done("aim", aim, r32);
-    return { reason: aim === T ? r32.reason : "angle" };
-  }
-  function follow(input, opts = {}) {
-    const o = { allowMove: true, ignoreMaxOff: false, ...opts };
-    const r = inPlace(input, input.L, o);
-    if (r.kind) return r;
-    if (o.allowMove) {
-      const m = nearestSpot(input, o, true) || nearestSpot(input, o, false);
-      if (m) return m;
-      return { kind: "none", reason: "space" };
-    }
-    return { kind: "none", reason: r.reason };
-  }
-  function inVenue(input, L) {
-    const B = input.bounds;
-    if (L.x < B.x0 || L.x > B.x1 || L.z < B.z0 || L.z > B.z1) return false;
-    if (L.y < input.floorAt(L.x, L.z) - EPS || L.y > input.ceilAt(L.x, L.z) + EPS) return false;
-    return !input.clear || input.clear(L);
-  }
-  function roomy(input, r) {
-    const [a, b] = input.range, ss = input.ss;
-    if (b > a && (r.zoom < 0.1 - 1e-9 || r.zoom > 0.9 + 1e-9)) return false;
-    if (ss && !ss.fixed && shiftUse(ss, r.shiftV, r.shiftH).f > 0.9 + 1e-9) return false;
-    return true;
-  }
-  function nearestSpot(input, opts, headroom) {
-    const L0 = input.L, B = input.bounds;
-    const diag = Math.hypot(B.x1 - B.x0, B.z1 - B.z0) + 1;
-    const tryAt = (L) => {
-      if (!inVenue(input, L)) return null;
-      const r = inPlace(input, L, { ignoreMaxOff: false });
-      return r.kind && (!headroom || roomy(input, r)) ? r : null;
-    };
-    const dirs = [];
-    for (const k of [0, 0.5, -0.5, 1, -1]) {
-      const hr = Math.sqrt(Math.max(0, 1 - k * k));
-      if (hr < EPS) dirs.push(v3(0, k, 0));
-      else for (let i = 0; i < 72; i++) dirs.push(v3(Math.cos(i * 5 * D2R) * hr, k, Math.sin(i * 5 * D2R) * hr));
-    }
-    let prev = 0;
-    for (let rad = 0.05; prev < diag; rad *= 1.15) {
-      for (const d of dirs) {
-        if (!tryAt(L0.clone().addScaledVector(d, rad))) continue;
-        let lo = prev, hi = rad;
-        for (let i = 0; i < 10; i++) {
-          const m = (lo + hi) / 2;
-          if (tryAt(L0.clone().addScaledVector(d, m))) hi = m;
-          else lo = m;
-        }
-        const L = L0.clone().addScaledVector(d, hi);
-        return { ...tryAt(L), kind: "move", step: "move", L, moved: hi };
-      }
-      prev = rad;
-    }
-    return null;
-  }
-  function placeFor(input) {
-    const [a, b] = input.range, ss = input.ss, tr = (a + b) / 2;
-    const shiftV = ss ? Math.max(ss.v[0], Math.min(ss.v[1], ss.base)) : 0;
-    const n = input.n, nh = v3(n.x, 0, n.z);
-    if (nh.length() < Math.sin(5 * D2R)) {
-      const A = aimAt2({ ...input, shiftH: 0, shiftV, zoom: 0.5 }, input.L);
-      return { L: input.L.clone(), ...A, zoom: 0.5, shiftH: 0, shiftV, faceUp: true };
-    }
-    nh.normalize();
-    if (input.L.clone().sub(input.c).dot(nh) < 0) nh.negate();
-    const yaw = Math.atan2(nh.x, nh.z) / D2R, pitch = 0;
-    const Wc = input.kw / tr, Hc = input.kh / tr, cy = shiftV / 100 / (tr * input.asp);
-    const Bs = basisOf(yaw, pitch, input.roll);
-    const at = (D2) => input.c.clone().addScaledVector(nh, D2).addScaledVector(Bs.u, -cy * D2);
-    let D = Math.max(input.sw / Wc, input.sh / Hc), fit = null;
-    const still = { ...input, shiftH: 0, shiftV };
-    for (let i = 0; i < 12; i++) {
-      const r = fitInPlace(still, { L: at(D), yaw, pitch, roll: input.roll });
-      if (r.ok) {
-        fit = r;
-        if (Math.abs(r.tr - tr) < 1e-6) break;
-        D *= tr / r.tr;
-      } else D *= r.reason === "throw" ? 1.1 : 1;
-      if (!r.ok && r.reason !== "throw") break;
-    }
-    const L = at(D);
-    const ideal = fit ? { L, yaw, pitch, zoom: fit.zoom, shiftH: fit.shiftH, shiftV: fit.shiftV, faceUp: false, inside: true } : { L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV, faceUp: false, inside: true };
-    if (inVenue(input, L)) return ideal;
-    const from = { ...input, L, yaw, pitch, zoom: 0.5, shiftH: 0, shiftV };
-    const o = { allowMove: true, ignoreMaxOff: false };
-    const m = nearestSpot(from, o, true) || nearestSpot(from, o, false);
-    return m ? { ...m, faceUp: false, inside: false } : { ...ideal, inside: false };
-  }
-  function reasonText(reason, maxOff) {
-    return {
-      throw: "the lens can't zoom far enough",
-      shift: "lens shift is out of range",
-      angle: `it would have to point more than ${maxOff}° off-square`,
-      space: "there's no spot in the venue that works",
-      behind: "the screen is behind it"
-    }[reason] || "unknown reason";
-  }
-
-  // src/ui/lock.js
-  var SIG = /* @__PURE__ */ new Map();
-  var NOTE = /* @__PURE__ */ new Map();
-  var STATE = /* @__PURE__ */ new Map();
-  var TOASTED = /* @__PURE__ */ new Map();
-  var UV2 = [0, 0.5, 1];
-  var toV = (p) => v3(p.x, p.y, p.z);
-  var screenOf = (p) => p.lock ? S.screens.find((s) => s.id === p.lock.screen) : null;
-  function ceilAt() {
-    if (S.mode === "theatre") return thG().H;
-    if (S.mode === "outdoor" || S.mode === "model") return Infinity;
-    return S.room.H;
-  }
-  function lockInput(p, s) {
-    const q = prep().find((x) => x.p === p);
-    const M = screenMatrix(s);
-    const pts = [];
-    for (const u of UV2) for (const w of UV2) pts.push(toV(screenWorld(s, u, w, M).p));
-    const mid = screenWorld(s, 0.5, 0.5, M);
-    const { W, L } = siteDims();
-    return {
-      L: toV(lensPos(p)),
-      yaw: p.yaw,
-      pitch: p.pitch,
-      roll: p.roll,
-      zoom: p.zoom,
-      shiftH: p.shiftH,
-      shiftV: p.shiftV,
-      range: [q.a, q.b],
-      asp: q.asp,
-      kw: q.Wc / q.W1,
-      kh: q.Hc / q.W1,
-      ss: shiftSpec(modelOf2(p), lensOf2(p)),
-      pts,
-      c: toV(mid.p),
-      n: toV(mid.n),
-      sw: chordOf(s),
-      sh: chordHOf(s),
-      lock: p.lock,
-      floorAt: (x, z) => baseAt(x, z, p.lvl),
-      ceilAt,
-      bounds: { x0: 0, x1: W, z0: 0, z1: L },
-      clear: p.pastWalls ? null : (P) => projClear(P, mid.p)
-    };
-  }
-  function sigOf(p, s) {
-    const M = screenMatrix(s), r = (x) => Math.round(x * 1e4);
-    const g = [];
-    for (const u of UV2)
-      for (const w of UV2) {
-        const P = screenWorld(s, u, w, M).p;
-        g.push(r(P.x), r(P.y), r(P.z));
-      }
-    const n = screenWorld(s, 0.5, 0.5, M).n;
-    g.push(r(n.x), r(n.y), r(n.z));
-    return [g.join(","), p.model, p.lens, p.content, p.roll, p.cMin, p.cMax, p.cRw, p.cRh].join("|");
-  }
-  var r2 = (x) => +x.toFixed(2);
-  var r3 = (x) => +x.toFixed(3);
-  function writePose(p, r) {
-    p.zoom = r.zoom;
-    p.shiftH = r2(r.shiftH);
-    p.shiftV = r2(r.shiftV);
-    p.yaw = r2(r.yaw);
-    p.pitch = r2(r.pitch);
-    if (r.L) {
-      p.x = r3(r.L.x);
-      p.z = r3(r.L.z);
-      p.h = r3(r.L.y - baseAt(r.L.x, r.L.z, p.lvl));
-    }
-  }
-  var STEP = {
-    zoom: "zoom adjusted",
-    shift: "zoom and lens shift adjusted",
-    aim: "zoom, lens shift and aim adjusted"
-  };
-  function refreshInputs(p) {
-    for (const k of ["x", "z", "h", "yaw", "pitch", "shiftH", "shiftV"]) {
-      const i = document.getElementById(`f-${p.id}-${k}`);
-      if (!i || i === document.activeElement) continue;
-      i.value = k === "x" || k === "z" || k === "h" ? +toD(p[k]).toFixed(3) : p[k];
-    }
-  }
-  function apply(p, s, r) {
-    if (r.kind === "none") {
-      STATE.set(p.id, { ok: false, reason: r.reason });
-      NOTE.set(p.id, `Can't keep filling ${s.name} from here: ${reasonText(r.reason, p.lock.maxOff)}.`);
-      return false;
-    }
-    writePose(p, r);
-    STATE.set(p.id, { ok: true });
-    let t = r.kind === "move" ? `Following ${s.name}: moved ${fmtLen(r.moved)} to keep filling it.` : `Following ${s.name}: ${STEP[r.step]}.`;
-    if (p.ks && r.off > 1) t += " Keystone squares the picture.";
-    NOTE.set(p.id, t);
-    if (r.kind === "move") {
-      const now = Date.now();
-      if (!(now - (TOASTED.get(p.id) || 0) < 3e3)) {
-        TOASTED.set(p.id, now);
-        toast(`${p.name}: moved ${fmtLen(r.moved)} to keep filling ${s.name}.`);
-      }
-    }
-    return true;
-  }
-  var lockFor = (p, s) => ({
-    screen: s.id,
-    tilt: "free",
-    tiltDeg: p.pitch,
-    pan: "free",
-    panDeg: p.yaw,
-    maxOff: 15
-  });
-  function placeAndLock(p, screenId) {
-    const s = S.screens.find((x) => x.id === screenId);
-    if (!s) return;
-    if (p.autoMount) applyAutoMount(p, true);
-    p.lock = lockFor(p, s);
-    const P = placeFor(lockInput(p, s));
-    writePose(p, P);
-    p.lock.tiltDeg = p.pitch;
-    p.lock.panDeg = p.yaw;
-    p.target = s.id;
-    if (p.h < 0)
-      toast(
-        `Level, ${p.name} would need its lens ${fmtLen(-p.h)} below the floor. Try ceiling mounting or a smaller image.`
-      );
-    const L = lensPos(p);
-    const twin = S.projectors.find((o) => o !== p && o.lock && o.lock.screen === s.id && lensPos(o).distanceTo(L) < 0.3);
-    if (twin) toast(`${twin.name} is already locked to ${s.name} at this spot; they would share it.`);
-    STATE.set(p.id, { ok: true });
-    const inVenue2 = P.inside !== false || P.moved != null;
-    NOTE.set(
-      p.id,
-      P.faceUp ? `Aimed at ${s.name}, which faces up or down, and locked.` : P.inside !== false ? `Placed square to ${s.name} at the middle of its zoom range, and locked.` : inVenue2 ? `The ideal spot for ${s.name} is outside the venue, so it's at the nearest spot inside that fills it, and locked.` : `No spot inside the venue fills ${s.name}. It's at the ideal spot, outside the venue, and locked.`
-    );
-    if (!inVenue2) toast(`No spot inside the venue lets ${p.name} fill ${s.name}. Try another lens or a smaller screen.`);
-    SIG.set(p.id, sigOf(p, s));
-    changed("obj");
-    render();
-  }
-  function lockHere(p, screenId) {
-    const s = S.screens.find((x) => x.id === screenId);
-    if (!s) return;
-    p.lock = lockFor(p, s);
-    p.target = s.id;
-    const r = follow(lockInput(p, s), { allowMove: false, ignoreMaxOff: true });
-    if (!apply(p, s, r)) toast(`${p.name} doesn't fill ${s.name} from here: ${reasonText(r.reason, p.lock.maxOff)}.`);
-    else {
-      NOTE.set(p.id, `Locked to ${s.name} where it stands.`);
-      if (r.off > p.lock.maxOff)
-        toast(
-          `${p.name} is ${r.off.toFixed(0)}° off-square, past the ${p.lock.maxOff}° limit. It stays here for now, and moves inside the limit the next time ${s.name} changes.`
-        );
-    }
-    p.lock.tiltDeg = p.pitch;
-    p.lock.panDeg = p.yaw;
-    SIG.set(p.id, sigOf(p, s));
-    changed("obj");
-    render();
-  }
-  function unlock(p, why) {
-    p.lock = null;
-    SIG.delete(p.id);
-    NOTE.delete(p.id);
-    STATE.delete(p.id);
-    if (why) toast(why);
-  }
-  function unlockMoved(p) {
-    if (!p.lock) return;
-    const s = screenOf(p);
-    unlock(p, `Unlocked from ${s ? s.name : "its screen"}. The projector stays where you put it.`);
-  }
-  function refollow(p) {
-    if (p.lock) SIG.set(p.id, "#settings");
-  }
-  var lastGeo = null;
-  var lastHF = null;
-  function runFollows() {
-    if (!S.projectors.some((p) => p.lock)) return;
-    if (S.mode === "model") {
-      if (!MODELGEO) return;
-      if (MODELGEO !== lastGeo || HF !== lastHF) {
-        lastGeo = MODELGEO;
-        lastHF = HF;
-        SIG.clear();
-      }
-    }
-    let any = false;
-    for (const p of S.projectors) {
-      if (!p.lock) continue;
-      const s = screenOf(p);
-      if (!s) {
-        unlock(p);
-        continue;
-      }
-      const sg = sigOf(p, s), old = SIG.get(p.id);
-      SIG.set(p.id, sg);
-      if (old === void 0 || old === sg) continue;
-      if (apply(p, s, follow(lockInput(p, s)))) {
-        any = true;
-        refreshInputs(p);
-      }
-    }
-    if (any) {
-      dirty.objs = dirty.compute = true;
-      save();
-    }
-  }
-  function resetFollowSigs() {
-    SIG.clear();
-    NOTE.clear();
-    STATE.clear();
-  }
-  var lockNote = (p) => NOTE.get(p.id) || "";
-  var lockState = (p) => STATE.get(p.id) || { ok: true };
 
   // src/ui/readouts.js
   function setRO(k, html) {
@@ -12254,10 +11765,6 @@ textarea.notes {
         );
       }
       setRO("pshift", shiftMeter(p));
-      const ln = esc(lockNote(p));
-      document.querySelectorAll('[data-ro="plock"]').forEach((e) => {
-        if (e.innerHTML !== ln) e.innerHTML = ln;
-      });
       setRO("pverdict", projVerdict(p));
       const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(" " + p.name + " ")));
       setRO("pwarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
@@ -12857,8 +12364,8 @@ textarea.notes {
         const fl = el("label", "fld");
         fl.append(el("span", "", "Open a plan file"), fi);
         b.append(r, fl);
-        const r22 = el("div", "row");
-        r22.append(
+        const r2 = el("div", "row");
+        r2.append(
           btn(
             "Start empty room",
             () => {
@@ -12870,7 +12377,7 @@ textarea.notes {
             "btn sm danger"
           )
         );
-        b.append(r22);
+        b.append(r2);
       })
     );
     $("#resetBtn").addEventListener(
@@ -12946,7 +12453,6 @@ textarea.notes {
     $("#beamBtn").setAttribute("aria-pressed", S.beams ? "true" : "false");
   }
   function afterLoad() {
-    resetFollowSigs();
     setTimeout(loadContent, 0);
     mergeLib2(S.lib);
     withDefaults(S);
@@ -13610,12 +13116,12 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         fld(
           "Native W × H px",
           (() => {
-            const r4 = el("div", "row");
-            r4.style.flexWrap = "nowrap";
+            const r2 = el("div", "row");
+            r2.style.flexWrap = "nowrap";
             const a = num(p, "cRw", { kind: "n", min: 100, max: 2e4 });
             const b = num(p, "cRh", { kind: "n", min: 100, max: 2e4 });
-            r4.append(a, b);
-            return r4;
+            r2.append(a, b);
+            return r2;
           })()
         )
       );
@@ -13708,20 +13214,12 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       )
     );
     const tsel = sel(p, "target", [["auto", "Whatever the beam hits"], ...S.screens.map((s2) => [s2.id, s2.name])], {});
-    tsel.disabled = !!p.lock;
-    if (p.lock) tsel.title = "Unlock to change";
-    const handMoved = () => {
-      if (!p.lock) return;
-      unlockMoved(p);
-      drawLock();
-      tsel.disabled = false;
-    };
     const pos = sec("Position & aim");
     const g2 = el("div", "grid3");
     g2.append(
-      fld("X", num(p, "x", { min: -500, max: 1500, after: handMoved })),
-      fld("Z", num(p, "z", { min: -500, max: 1500, after: handMoved })),
-      fld("Height above ground", num(p, "h", { min: -5, max: 100, after: handMoved }))
+      fld("X", num(p, "x", { min: -500, max: 1500 })),
+      fld("Z", num(p, "z", { min: -500, max: 1500 })),
+      fld("Height above ground", num(p, "h", { min: -5, max: 100 }))
     );
     if (S.mode === "theatre" && S.th.bal)
       g2.append(
@@ -13773,10 +13271,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
           kind: "n",
           step: 0.5,
           min: -360,
-          max: 360,
-          after: () => {
-            if (p.lock && p.lock.pan !== "free") p.lock.panDeg = p.yaw;
-          }
+          max: 360
         })
       ),
       fld(
@@ -13785,10 +13280,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
           kind: "n",
           step: 0.5,
           min: -90,
-          max: 90,
-          after: () => {
-            if (p.lock && p.lock.tilt !== "free") p.lock.tiltDeg = p.pitch;
-          }
+          max: 90
         })
       ),
       fld("Roll °", roll)
@@ -13895,122 +13387,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     pos.append(chk(p, "on", "Projector on", { on: "obj" }));
     pos.append(chk(p, "pastWalls", "Can sit past walls (booth or window)", { on: "obj" }));
     const fit = sec("Fit to target");
-    const lockBox = el("div", "lockbox");
-    fit.append(lockBox);
-    drawLock();
-    function drawLock() {
-      lockBox.innerHTML = "";
-      const s2 = screenOf(p);
-      if (!p.lock || !s2) {
-        if (!S.screens.length) {
-          lockBox.append(el("p", "note", "Add a screen to lock this projector to it."));
-          return;
-        }
-        const ls = el("select");
-        ls.id = `f-${p.id}-lockscr`;
-        S.screens.forEach((x) => {
-          const o2 = el("option");
-          o2.value = x.id;
-          o2.textContent = x.name;
-          ls.append(o2);
-        });
-        ls.value = S.screens.some((x) => x.id === p.target) ? p.target : S.screens[0].id;
-        const r4 = el("div", "row");
-        r4.append(
-          btn("Place and lock", () => placeAndLock(p, ls.value)),
-          btn("Lock here", () => lockHere(p, ls.value))
-        );
-        lockBox.append(
-          fld("Lock to screen", ls, { wide: true }),
-          r4,
-          el(
-            "p",
-            "note",
-            "Place and lock moves the projector square to the screen at the middle of its zoom range. Lock here keeps it where it is. While locked it follows the screen: zoom first, then lens shift, then tilt and pan, and it moves only when nothing else fills the screen."
-          )
-        );
-        return;
-      }
-      const k = p.lock;
-      const onCommit = (i) => {
-        i.addEventListener("change", () => {
-          refollow(p);
-          changed("obj");
-        });
-        return i;
-      };
-      const head = el("p", "row", `<span>Locked to <b>${esc(s2.name)}</b></span>`);
-      head.append(
-        btn("Unlock", () => {
-          unlock(p);
-          changed("obj");
-          render();
-        })
-      );
-      const axis = (key, degKey, label, word, poseKey, lim) => {
-        const sl = el("select");
-        sl.id = `f-${p.id}-lock${key}`;
-        [
-          ["free", "Free"],
-          ["hold", `Lock ${word}`],
-          ["deg", "Lock at set angle"]
-        ].forEach(([v, t]) => {
-          const o2 = el("option");
-          o2.value = v;
-          o2.textContent = t;
-          sl.append(o2);
-        });
-        sl.value = k[key];
-        sl.addEventListener("change", () => {
-          k[key] = sl.value;
-          if (sl.value !== "free") k[degKey] = p[poseKey];
-          refollow(p);
-          changed("obj");
-          render();
-        });
-        const out2 = [fld(label, sl)];
-        if (k[key] === "deg")
-          out2.push(
-            fld(
-              `${label} angle °`,
-              onCommit(
-                num(k, degKey, {
-                  kind: "n",
-                  step: 0.5,
-                  min: -lim,
-                  max: lim,
-                  id: `f-${p.id}-${degKey}`,
-                  after: () => p[poseKey] = k[degKey]
-                })
-              )
-            )
-          );
-        return out2;
-      };
-      const g4 = el("div", "grid3");
-      g4.append(
-        ...axis("tilt", "tiltDeg", "Tilt", "tilt", "pitch", 90),
-        ...axis("pan", "panDeg", "Pan", "pan", "yaw", 360)
-      );
-      const note = el("p", "note");
-      note.dataset.ro = "plock";
-      note.setAttribute("aria-live", "polite");
-      lockBox.append(
-        head,
-        g4,
-        fld(
-          "Move instead of tilting or panning past (° off-square)",
-          onCommit(num(k, "maxOff", { kind: "n", step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` })),
-          { wide: true }
-        ),
-        note,
-        el(
-          "p",
-          "note",
-          "Target surface follows the lock: unlock to change it. Planning estimate: confirm the lens with the manufacturer’s calculator."
-        )
-      );
-    }
     fit.append(
       el(
         "p",
@@ -14076,23 +13452,23 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const ct = sec("Artwork");
     const im = p.img, ci = im && IMGS[im.key];
     if (im) {
-      const r22 = el("div", "row");
-      r22.style.flexWrap = "nowrap";
+      const r2 = el("div", "row");
+      r2.style.flexWrap = "nowrap";
       if (ci) {
         const t = el("img");
         t.src = ci.thumb;
         t.alt = "";
         t.style.cssText = "width:96px;height:auto;border:1px solid var(--line);border-radius:4px";
-        r22.append(t);
+        r2.append(t);
       }
-      r22.append(
+      r2.append(
         el(
           "div",
           "note",
           `${esc(im.name)} · ${im.w} × ${im.h} px${ci === false ? " · <b>not in this browser</b>, choose it again" : ci === null ? " · loading…" : ""}`
         )
       );
-      ct.append(r22);
+      ct.append(r2);
     }
     const fi = el("input");
     fi.type = "file";
@@ -14717,7 +14093,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       lastQ = q;
       dirty.surf = true;
     }
-    if (dirty.surf || dirty.objs || dirty.compute) runFollows();
     if (dirty.surf) {
       const keep = S.quality;
       S.quality = q;
@@ -14957,7 +14332,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     controls.enabled = camMode === "orbit" || camMode === "top";
     setDraft(false);
     if (was.moved) {
-      if (was.pk.kind === "proj") unlockMoved(was.obj);
       if (was.pk.kind === "proj" && was.obj.autoMount) applyAutoMount(was.obj);
       changed(was.pk.kind === "scr" || was.pk.kind === "rsr" ? "surf" : "obj");
       render();
@@ -15192,7 +14566,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       o.x = +o.x.toFixed(4);
       o.z = +o.z.toFixed(4);
     }
-    if (kind === "proj") unlockMoved(o);
     if (kind === "proj" && o.autoMount) applyAutoMount(o, true);
     changed(kind === "scr" || kind === "rsr" ? "surf" : "obj");
     render();
@@ -16099,12 +15472,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (!st.hit) out.push({ lvl: "bad", t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
     const ww = wallWarning(p, "proj");
     if (ww) out.push({ lvl: "warn", t: ww });
-    const ls = p.lock && lockState(p), lsc = p.lock && screenOf(p);
-    if (ls && !ls.ok && lsc)
-      out.push({
-        lvl: "bad",
-        t: `${p.name} no longer fills ${lsc.name} (${reasonText(ls.reason, p.lock.maxOff)}). Try the lens suggestions below, or unlock it.`
-      });
     const kq = q.ks;
     if (kq && kq.on) {
       const sp = kq.spec;
@@ -16492,7 +15859,6 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
           S.screens = S.screens.filter((a) => a !== x);
           S.projectors.forEach((p) => {
             if (p.target === x.id) p.target = "auto";
-            if (p.lock && p.lock.screen === x.id) p.lock = null;
           });
           S.sel = null;
           changed("surf");
@@ -16690,50 +16056,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const w = el("ul", "msgs");
     w.dataset.ro = "swarn";
     pos.append(w);
-    panel.append(e, pos, lockSec(x));
-  }
-  function lockSec(x) {
-    const lk = sec("Locked projectors");
-    const mine = S.projectors.filter((p) => p.lock && p.lock.screen === x.id);
-    if (!mine.length) lk.append(el("p", "note", "No projector is locked to this screen yet."));
-    mine.forEach((p) => {
-      const r = el("div", "row", `<span>${esc(p.name)}</span>`);
-      const b = btn("Unlock", () => {
-        unlock(p);
-        changed("obj");
-        render();
-      });
-      b.setAttribute("aria-label", `Unlock ${p.name}`);
-      r.append(b);
-      lk.append(r);
-    });
-    const others = S.projectors.filter((p) => !(p.lock && p.lock.screen === x.id));
-    if (others.length) {
-      const ps = el("select");
-      ps.id = `f-${x.id}-lockproj`;
-      others.forEach((p) => {
-        const o = el("option");
-        o.value = p.id;
-        o.textContent = p.name;
-        ps.append(o);
-      });
-      const pick = () => S.projectors.find((p) => p.id === ps.value);
-      const r = el("div", "row");
-      r.append(
-        btn("Place and lock", () => placeAndLock(pick(), x.id)),
-        btn("Lock here", () => lockHere(pick(), x.id))
-      );
-      lk.append(
-        fld("Lock a projector to this screen", ps, { wide: true }),
-        r,
-        el(
-          "p",
-          "note",
-          "A locked projector follows this screen when you move, resize or turn it: zoom first, then lens shift, then tilt and pan, and it moves only when nothing else fills the screen. Planning estimate: confirm the lens with the manufacturer’s calculator."
-        )
-      );
-    }
-    return lk;
+    panel.append(e, pos);
   }
   function addScreen(type) {
     const { W } = siteDims();
@@ -16793,9 +16116,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const i = el("input");
     i.type = "number";
     i.id = id || "f-" + (obj.id || "g") + "-" + key;
-    const toV2 = (v) => kind === "len" ? +toD(v).toFixed(3) : v;
+    const toV = (v) => kind === "len" ? +toD(v).toFixed(3) : v;
     const fromV = (v) => kind === "len" ? fromD(v) : v;
-    i.value = toV2(obj[key]);
+    i.value = toV(obj[key]);
     i.step = step != null ? step : kind === "len" ? S.units === "ft" ? 0.5 : 0.1 : 1;
     if (min != null) i.min = kind === "len" ? toD(min) : min;
     if (max != null) i.max = kind === "len" ? toD(max) : max;
@@ -16812,7 +16135,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       changed(on);
     });
     i.addEventListener("change", () => {
-      i.value = toV2(obj[key]);
+      i.value = toV(obj[key]);
     });
     scrubbable(i);
     return i;

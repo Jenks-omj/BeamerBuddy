@@ -119,13 +119,3 @@ export function wallWarning(obj, kind) {
   if (insideMesh(P[4])) return `${n} is inside a wall or behind one.` + HINT;
   return null;
 }
-/* lock-to-screen: may a projector's lens stand at L and still see the screen centre c */
-export function projClear(L, c) {
-  if (!hasMesh()) return true;
-  const o = V(L.x, L.y, L.z);
-  if (probes(o).some((p) => p.t < PROJ_CLR)) return false;
-  const d = V(c.x - L.x, c.y - L.y, c.z - L.z),
-    len = d.length();
-  if (len < 0.1) return true;
-  return !bvhTrace(L.x, L.y, L.z, d.x, d.y, d.z, 1e-6, 1 - 0.05 / len, true);
-}

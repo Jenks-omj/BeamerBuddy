@@ -28,7 +28,6 @@ import { MOUNTS, applyAutoMount, mountOK, mountOf, setMount } from '../mounting.
 import { btn, changed, chk, fld, num, panel, render, sec, sel, select } from '../panel.js';
 import { costIn } from './options.js';
 import { flashShift } from '../readouts.js';
-import { lockHere, lockScreen, placeAndLock, refollow, unlock, unlockMoved } from '../lock.js';
 /* ---------- Projectors ---------- */
 export function modelOptions() {
   const groups = {};
@@ -259,21 +258,12 @@ export function renderProj() {
     ),
   );
   const tsel = sel(p, 'target', [['auto', 'Whatever the beam hits'], ...S.screens.map((s) => [s.id, s.name])], {});
-  tsel.disabled = !!p.lock;
-  if (p.lock) tsel.title = 'Unlock to change';
-  /* typing a locked projector's position unlocks it: it stays where the user put it */
-  const handMoved = () => {
-    if (!p.lock) return;
-    unlockMoved(p);
-    drawLock();
-    tsel.disabled = false;
-  };
   const pos = sec('Position & aim');
   const g2 = el('div', 'grid3');
   g2.append(
-    fld('X', num(p, 'x', { min: -500, max: 1500, after: handMoved })),
-    fld('Z', num(p, 'z', { min: -500, max: 1500, after: handMoved })),
-    fld('Height above ground', num(p, 'h', { min: -5, max: 100, after: handMoved })),
+    fld('X', num(p, 'x', { min: -500, max: 1500 })),
+    fld('Z', num(p, 'z', { min: -500, max: 1500 })),
+    fld('Height above ground', num(p, 'h', { min: -5, max: 100 })),
   );
   if (S.mode === 'theatre' && S.th.bal)
     g2.append(
@@ -327,9 +317,6 @@ export function renderProj() {
         step: 0.5,
         min: -360,
         max: 360,
-        after: () => {
-          if (p.lock && p.lock.pan !== 'free') p.lock.panDeg = p.yaw;
-        },
       }),
     ),
     fld(
@@ -339,9 +326,6 @@ export function renderProj() {
         step: 0.5,
         min: -90,
         max: 90,
-        after: () => {
-          if (p.lock && p.lock.tilt !== 'free') p.lock.tiltDeg = p.pitch;
-        },
       }),
     ),
     fld('Roll °', roll),
@@ -454,125 +438,6 @@ export function renderProj() {
   pos.append(chk(p, 'on', 'Projector on', { on: 'obj' }));
   pos.append(chk(p, 'pastWalls', 'Can sit past walls (booth or window)', { on: 'obj' }));
   const fit = sec('Fit to target');
-  const lockBox = el('div', 'lockbox');
-  fit.append(lockBox);
-  drawLock();
-  /* lock to a screen, or (when locked) the tilt / pan / off-square settings and Unlock */
-  function drawLock() {
-    lockBox.innerHTML = '';
-    const s = lockScreen(p);
-    if (!p.lock || !s) {
-      if (!S.screens.length) {
-        lockBox.append(el('p', 'note', 'Add a screen to lock this projector to it.'));
-        return;
-      }
-      const ls = el('select');
-      ls.id = `f-${p.id}-lockscr`;
-      S.screens.forEach((x) => {
-        const o = el('option');
-        o.value = x.id;
-        o.textContent = x.name;
-        ls.append(o);
-      });
-      ls.value = S.screens.some((x) => x.id === p.target) ? p.target : S.screens[0].id;
-      const r = el('div', 'row');
-      r.append(
-        btn('Place and lock', () => placeAndLock(p, ls.value)),
-        btn('Lock here', () => lockHere(p, ls.value)),
-      );
-      lockBox.append(
-        fld('Lock to screen', ls, { wide: true }),
-        r,
-        el(
-          'p',
-          'note',
-          'Place and lock moves the projector square to the screen at the middle of its zoom range. Lock here keeps it where it is. While locked it follows the screen: zoom first, then lens shift, then tilt and pan, and it moves only when nothing else fills the screen.',
-        ),
-      );
-      return;
-    }
-    const k = p.lock;
-    /* lock settings take effect when committed (Enter or leaving the field), not on every keystroke */
-    const onCommit = (i) => {
-      i.addEventListener('change', () => {
-        refollow(p);
-        changed('obj');
-      });
-      return i;
-    };
-    const head = el('p', 'row', `<span>Locked to <b>${esc(s.name)}</b></span>`);
-    head.append(
-      btn('Unlock', () => {
-        unlock(p);
-        changed('obj');
-        render();
-      }),
-    );
-    const axis = (key, degKey, label, word, poseKey, lim) => {
-      const sl = el('select');
-      sl.id = `f-${p.id}-lock${key}`;
-      [
-        ['free', 'Free'],
-        ['hold', `Lock ${word}`],
-        ['deg', 'Lock at set angle'],
-      ].forEach(([v, t]) => {
-        const o = el('option');
-        o.value = v;
-        o.textContent = t;
-        sl.append(o);
-      });
-      sl.value = k[key];
-      sl.addEventListener('change', () => {
-        k[key] = sl.value;
-        /* both start from where the projector points now, so choosing one never swings it to an old angle */
-        if (sl.value !== 'free') k[degKey] = p[poseKey];
-        refollow(p);
-        changed('obj');
-        render();
-      });
-      const out = [fld(label, sl)];
-      if (k[key] === 'deg')
-        out.push(
-          fld(
-            `${label} angle °`,
-            onCommit(
-              num(k, degKey, {
-                kind: 'n',
-                step: 0.5,
-                min: -lim,
-                max: lim,
-                id: `f-${p.id}-${degKey}`,
-                after: () => (p[poseKey] = k[degKey]),
-              }),
-            ),
-          ),
-        );
-      return out;
-    };
-    const g = el('div', 'grid3');
-    g.append(
-      ...axis('tilt', 'tiltDeg', 'Tilt', 'tilt', 'pitch', 90),
-      ...axis('pan', 'panDeg', 'Pan', 'pan', 'yaw', 360),
-    );
-    const note = el('p', 'note');
-    note.dataset.ro = 'plock';
-    note.setAttribute('aria-live', 'polite');
-    lockBox.append(
-      head,
-      g,
-      fld(
-        'Move instead of tilting or panning past (° off-square)',
-        onCommit(num(k, 'maxOff', { kind: 'n', step: 1, min: 0, max: 60, id: `f-${p.id}-maxOff` })),
-        { wide: true },
-      ),
-      note,
-      el(
-        'p',
-        'note',
-        'Target surface follows the lock: unlock to change it. Planning estimate: confirm the lens with the manufacturer’s calculator.',
-      ),
-    );
-  }
   fit.append(
     el(
       'p',

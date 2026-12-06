@@ -67,3 +67,10 @@ test('a fresh plan keeps the saved options, currency, proposal and look', () => 
   assert.deepEqual(ns.projectors, []);
   setS(undefined);
 });
+
+test('a plan saved with lock-to-screen loads with the lock dropped and the projector where it was', () => {
+  const o = withDefaults({ projectors: [{ id: 'p1', x: 3, z: 4, lock: { screen: 's1', tilt: 'free', pan: 'free' } }] });
+  assert.equal('lock' in o.projectors[0], false);
+  assert.equal(o.projectors[0].x, 3);
+  assert.equal(o.projectors[0].z, 4);
+});
