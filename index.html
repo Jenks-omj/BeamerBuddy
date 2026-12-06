@@ -13011,6 +13011,30 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     });
     return zr;
   }
+  function targetOptions() {
+    return [["auto", "Whatever the beam hits"], ...S.screens.map((s) => [s.id, s.name])];
+  }
+  function shiftFields(p, m, lens, ids = {}) {
+    const ss = shiftSpec(m, lens), vr = ss ? ss.v : [-150, 150], hr = ss ? ss.hr : [-100, 100];
+    const field = (key, axis, r, id) => {
+      const i = num(p, key, {
+        kind: "n",
+        step: 1,
+        min: r[0],
+        max: r[1],
+        id,
+        onClamp: () => flashShift(p),
+        after: () => {
+          if (clampShift2(p, axis)) {
+            i.value = p[key];
+            flashShift(p);
+          }
+        }
+      });
+      return i;
+    };
+    return { ss, vr, hr, shV: field("shiftV", "v", vr, ids.v), shH: field("shiftH", "h", hr, ids.h) };
+  }
   function renderProj() {
     const s = sec("Projectors", [
       btn("+ Add projector", () => {
@@ -13210,7 +13234,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         `${esc(m.tech)} · ${(+m.lm).toLocaleString()} lm · ${m.rw}×${m.rh} (${(m.rw / m.rh).toFixed(2)}:1)${m.fam ? " · " + esc(FAM[m.fam].name) : ""}${m.user ? " · from My equipment" : ""}${m.dis ? ` · <span class="warn">Discontinued: ${esc(m.dis)}</span>` : ""}${m.src ? ` · <a href="${esc(m.src)}" target="_blank" rel="noopener">spec source</a>` : ""}. Add or import your own projectors and lenses in Catalog → My equipment.`
       )
     );
-    const tsel = sel(p, "target", [["auto", "Whatever the beam hits"], ...S.screens.map((s2) => [s2.id, s2.name])], {});
+    const tsel = sel(p, "target", targetOptions(p), {});
     const pos = sec("Position & aim");
     const g2 = el("div", "grid3");
     g2.append(
@@ -13282,32 +13306,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       ),
       fld("Roll °", roll)
     );
-    const ss = shiftSpec(m, lens), vr = ss ? ss.v : [-150, 150], hr = ss ? ss.hr : [-100, 100];
-    const shV = num(p, "shiftV", {
-      kind: "n",
-      step: 1,
-      min: vr[0],
-      max: vr[1],
-      onClamp: () => flashShift(p),
-      after: () => {
-        if (clampShift2(p, "v")) {
-          shV.value = p.shiftV;
-          flashShift(p);
-        }
-      }
-    }), shH = num(p, "shiftH", {
-      kind: "n",
-      step: 1,
-      min: hr[0],
-      max: hr[1],
-      onClamp: () => flashShift(p),
-      after: () => {
-        if (clampShift2(p, "h")) {
-          shH.value = p.shiftH;
-          flashShift(p);
-        }
-      }
-    });
+    const { ss, vr, shV, shH } = shiftFields(p, m, lens);
     if (ss) {
       shV.disabled = !!ss.fixed;
       shH.disabled = !ss.h;
@@ -15942,8 +15941,42 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     }
     return b;
   }
-  function projCard() {
-    return null;
+  function projCard(p) {
+    const m = modelOf2(p), id = (k) => `c-${p.id}-${k}`;
+    const { ss, vr, hr, shV, shH } = shiftFields(p, m, lensOf2(p), { v: id("shiftV"), h: id("shiftH") });
+    if (ss) {
+      shV.disabled = !!ss.fixed;
+      shH.disabled = !ss.h;
+    }
+    const model = el("p", "note");
+    model.textContent = m ? m.name : "";
+    const g = el("div", "grid2");
+    g.append(
+      fld("Height above ground", num(p, "h", { id: id("h"), min: -5, max: 100 })),
+      fld("Turn (yaw) °", num(p, "yaw", { id: id("yaw"), kind: "n", step: 0.5, min: -360, max: 360 })),
+      fld("Tilt (pitch) °", num(p, "pitch", { id: id("pitch"), kind: "n", step: 0.5, min: -90, max: 90 })),
+      fld("Zoom (throw ratio)", zoomSlider(p, id("zoom")), { wide: true, ro: "tr" }),
+      fld("Lens shift V %" + (ss && ss.fixed ? " (fixed)" : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`), shV)
+    );
+    if (ss && ss.h) g.append(fld(`Lens shift H % (${+hr[0].toFixed(1)} to ${+hr[1].toFixed(1)})`, shH));
+    g.append(fld("Target surface", sel(p, "target", targetOptions(p), { id: id("target") }), { wide: true }));
+    const r = el("div", "row");
+    r.append(
+      btn("Aim at target", () => fitProj(p, "aim")),
+      btn("Zoom to fill", () => fitProj(p, "fill")),
+      btn("Place level for target", () => fitProj(p, "place"))
+    );
+    const more = btn(
+      "More settings",
+      () => {
+        if (tab !== "proj") setTab("proj");
+        $(`#f-${p.id}-x`)?.focus();
+      },
+      "linkbtn"
+    );
+    const pv = el("p", "verdict");
+    pv.dataset.ro = "pverdict";
+    return [model, g, r, more, pv];
   }
   function screenCard(x) {
     const g = el("div", "grid2");

@@ -63,6 +63,35 @@ export function zoomSlider(p, id) {
   });
   return zr;
 }
+/* the options of a projector's target select, shared by the side panel and the in-view card */
+export function targetOptions() {
+  return [['auto', 'Whatever the beam hits'], ...S.screens.map((s) => [s.id, s.name])];
+}
+/* the lens shift V and H fields with the limits the published range gives for this body and lens (±150 / ±100 where
+   unknown); going past a limit flashes the alert. ids lets the card give its own fields ids of their own */
+export function shiftFields(p, m, lens, ids = {}) {
+  const ss = shiftSpec(m, lens),
+    vr = ss ? ss.v : [-150, 150],
+    hr = ss ? ss.hr : [-100, 100];
+  const field = (key, axis, r, id) => {
+    const i = num(p, key, {
+      kind: 'n',
+      step: 1,
+      min: r[0],
+      max: r[1],
+      id,
+      onClamp: () => flashShift(p),
+      after: () => {
+        if (clampShift(p, axis)) {
+          i.value = p[key];
+          flashShift(p);
+        }
+      },
+    });
+    return i;
+  };
+  return { ss, vr, hr, shV: field('shiftV', 'v', vr, ids.v), shH: field('shiftH', 'h', hr, ids.h) };
+}
 export function renderProj() {
   const s = sec('Projectors', [
     btn('+ Add projector', () => {
@@ -263,7 +292,7 @@ export function renderProj() {
       `${esc(m.tech)} · ${(+m.lm).toLocaleString()} lm · ${m.rw}×${m.rh} (${(m.rw / m.rh).toFixed(2)}:1)${m.fam ? ' · ' + esc(FAM[m.fam].name) : ''}${m.user ? ' · from My equipment' : ''}${m.dis ? ` · <span class="warn">Discontinued: ${esc(m.dis)}</span>` : ''}${m.src ? ` · <a href="${esc(m.src)}" target="_blank" rel="noopener">spec source</a>` : ''}. Add or import your own projectors and lenses in Catalog → My equipment.`,
     ),
   );
-  const tsel = sel(p, 'target', [['auto', 'Whatever the beam hits'], ...S.screens.map((s) => [s.id, s.name])], {});
+  const tsel = sel(p, 'target', targetOptions(p), {});
   const pos = sec('Position & aim');
   const g2 = el('div', 'grid3');
   g2.append(
@@ -337,35 +366,7 @@ export function renderProj() {
     fld('Roll °', roll),
   );
   /* shift is limited to the published range for this body and lens where we know it; trying to go past it flashes the alert */
-  const ss = shiftSpec(m, lens),
-    vr = ss ? ss.v : [-150, 150],
-    hr = ss ? ss.hr : [-100, 100];
-  const shV = num(p, 'shiftV', {
-      kind: 'n',
-      step: 1,
-      min: vr[0],
-      max: vr[1],
-      onClamp: () => flashShift(p),
-      after: () => {
-        if (clampShift(p, 'v')) {
-          shV.value = p.shiftV;
-          flashShift(p);
-        }
-      },
-    }),
-    shH = num(p, 'shiftH', {
-      kind: 'n',
-      step: 1,
-      min: hr[0],
-      max: hr[1],
-      onClamp: () => flashShift(p),
-      after: () => {
-        if (clampShift(p, 'h')) {
-          shH.value = p.shiftH;
-          flashShift(p);
-        }
-      },
-    });
+  const { ss, vr, shV, shH } = shiftFields(p, m, lens);
   if (ss) {
     shV.disabled = !!ss.fixed;
     shH.disabled = !ss.h;

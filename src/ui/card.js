@@ -5,9 +5,11 @@ import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
 import { camMode, povId } from './camera.js';
+import { shiftFields, fitProj, targetOptions, zoomSlider } from './panels/projectors.js';
+import { lensOf, modelOf } from '../state/bound.js';
 import { $, el } from './dom.js';
 import { helpFor, screenVerdict } from './help.js';
-import { btn, fld, num, refreshBound, select, setTab } from './panel.js';
+import { btn, fld, num, refreshBound, sel, select, setTab } from './panel.js';
 /* the view is narrower than this: the card docks along its bottom instead of floating beside the object */
 const DOCK_W = 640;
 let card,
@@ -65,9 +67,44 @@ function cardBox(t, W, H) {
   }
   return b;
 }
-/* the projector card's fields: filled in by the projector card. Until then a selected projector shows no card */
-export function projCard() {
-  return null;
+/* the projector card: the everyday aim and zoom settings, with the panel's own labels' wording */
+function projCard(p) {
+  const m = modelOf(p),
+    id = (k) => `c-${p.id}-${k}`;
+  const { ss, vr, hr, shV, shH } = shiftFields(p, m, lensOf(p), { v: id('shiftV'), h: id('shiftH') });
+  if (ss) {
+    shV.disabled = !!ss.fixed;
+    shH.disabled = !ss.h;
+  }
+  const model = el('p', 'note');
+  model.textContent = m ? m.name : '';
+  const g = el('div', 'grid2');
+  g.append(
+    fld('Height above ground', num(p, 'h', { id: id('h'), min: -5, max: 100 })),
+    fld('Turn (yaw) °', num(p, 'yaw', { id: id('yaw'), kind: 'n', step: 0.5, min: -360, max: 360 })),
+    fld('Tilt (pitch) °', num(p, 'pitch', { id: id('pitch'), kind: 'n', step: 0.5, min: -90, max: 90 })),
+    fld('Zoom (throw ratio)', zoomSlider(p, id('zoom')), { wide: true, ro: 'tr' }),
+    fld('Lens shift V %' + (ss && ss.fixed ? ' (fixed)' : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`), shV),
+  );
+  if (ss && ss.h) g.append(fld(`Lens shift H % (${+hr[0].toFixed(1)} to ${+hr[1].toFixed(1)})`, shH));
+  g.append(fld('Target surface', sel(p, 'target', targetOptions(p), { id: id('target') }), { wide: true }));
+  const r = el('div', 'row');
+  r.append(
+    btn('Aim at target', () => fitProj(p, 'aim')),
+    btn('Zoom to fill', () => fitProj(p, 'fill')),
+    btn('Place level for target', () => fitProj(p, 'place')),
+  );
+  const more = btn(
+    'More settings',
+    () => {
+      if (tab !== 'proj') setTab('proj');
+      $(`#f-${p.id}-x`)?.focus();
+    },
+    'linkbtn',
+  );
+  const pv = el('p', 'verdict');
+  pv.dataset.ro = 'pverdict';
+  return [model, g, r, more, pv];
 }
 function screenCard(x) {
   const g = el('div', 'grid2');
