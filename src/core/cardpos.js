@@ -1,12 +1,26 @@
-// Where the in-view card sits: beside a point on screen (the selected object's anchor), on its right unless that
-// would run off the view, then flipped to its left, and always held inside the view. Plain pixels, top-left origin.
+// Where the in-view card sits: beside the selected object's box on screen, never over it. It tries the right of the
+// box, then the left, then below, then above, and takes the first that fits in the view; if none does, the right-hand
+// spot held inside the view. Plain pixels, top-left origin.
 
-/* ax, ay: the anchor point; w, h: the card's size; W, H: the view's size. Returns whole-pixel { x, y } for the card's
-   top-left corner */
-export function cardPos(ax, ay, w, h, W, H, { gap = 16, margin = 8 } = {}) {
-  let x = ax + gap;
-  if (x + w > W - margin) x = ax - gap - w;
-  return clampCard(x, ay - h / 2, w, h, W, H, margin);
+/* box: the object's on-screen box { x0, y0, x1, y1 }; w, h: the card's size; W, H: the view's size. Returns whole-pixel
+   { x, y } for the card's top-left corner */
+export function cardPos(box, w, h, W, H, { gap = 16, margin = 8 } = {}) {
+  const cx = (box.x0 + box.x1) / 2,
+    cy = (box.y0 + box.y1) / 2;
+  /* each side: the spot, and whether it fits along the axis that keeps it off the box (the other axis is clamped) */
+  const sides = [
+    [box.x1 + gap, cy - h / 2, 'x'],
+    [box.x0 - gap - w, cy - h / 2, 'x'],
+    [cx - w / 2, box.y1 + gap, 'y'],
+    [cx - w / 2, box.y0 - gap - h, 'y'],
+  ];
+  for (const [x, y, ax] of sides) {
+    const fits = ax === 'x' ? x >= margin && x + w <= W - margin : y >= margin && y + h <= H - margin;
+    if (!fits) continue;
+    const p = clampCard(x, y, w, h, W, H, margin);
+    if (!overlaps(p, w, h, box)) return p;
+  }
+  return clampCard(sides[0][0], sides[0][1], w, h, W, H, margin);
 }
 
 /* hold a card's top-left corner inside the view with a margin; a card bigger than the view keeps its top-left edge in */
@@ -17,3 +31,12 @@ export function clampCard(x, y, w, h, W, H, margin = 8) {
     y: Math.round(cl(y, margin, Math.max(margin, H - margin - h))),
   };
 }
+
+/* the on-screen box around some projected points { x, y } */
+export function boxOf(pts) {
+  const xs = pts.map((p) => p.x),
+    ys = pts.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+const overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;

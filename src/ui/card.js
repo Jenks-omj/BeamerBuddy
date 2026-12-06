@@ -1,6 +1,6 @@
 // The card over the 3D view: the everyday settings of the selected screen (and, later, projector) right beside it.
 // Its fields are the panel's own num/sel builders with ids of their own (c-…), so refreshBound keeps both in step.
-import { cardPos, clampCard } from '../core/cardpos.js';
+import { boxOf, cardPos, clampCard } from '../core/cardpos.js';
 import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
@@ -22,6 +22,7 @@ export function initCard() {
     /* an open ⓘ pop-up takes this Escape for itself */
     if (e.key !== 'Escape' || helpFor || !S.sel) return;
     e.preventDefault();
+    e.stopPropagation();
     close();
   });
 }
@@ -44,6 +45,25 @@ export function cardAnchor() {
   const t = target();
   if (!t) return null;
   return t.kind === 'proj' ? lensPos(t.obj) : screenWorld(t.obj, 1, 0.5).p;
+}
+/* a projector's on-screen box: this square around its lens, in pixels */
+const LENS_BOX = 24;
+/* the selected object's box on screen, in view pixels: a screen's four corners, or a small square around a projector's
+   lens. Corners behind the camera are left out; null when all of them are */
+function cardBox(t, W, H) {
+  const pts = (
+    t.kind === 'proj' ? [lensPos(t.obj)] : [0, 1].flatMap((u) => [0, 1].map((v) => screenWorld(t.obj, u, v).p))
+  )
+    .map((p) => p.clone().project(camera))
+    .filter((v) => v.z <= 1)
+    .map((v) => ({ x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H }));
+  if (!pts.length) return null;
+  const b = boxOf(pts);
+  if (t.kind === 'proj') {
+    const r = LENS_BOX / 2;
+    return { x0: b.x0 - r, y0: b.y0 - r, x1: b.x1 + r, y1: b.y1 + r };
+  }
+  return b;
 }
 /* the projector card's fields: filled in by the projector card. Until then a selected projector shows no card */
 export function projCard() {
@@ -93,6 +113,8 @@ export function buildCard() {
   const focusId = a && card.contains(a) ? a.id : null;
   const body = t && (t.kind === 'proj' ? projCard(t.obj) : screenCard(t.obj));
   built = t ? t.kind + ':' + t.obj.id : '';
+  /* a new card never starts from the previous object's spot */
+  last = null;
   card.innerHTML = '';
   card._w = 0;
   if (!body) {
@@ -135,12 +157,11 @@ export function placeCard() {
     card._w = card.offsetWidth;
     card._h = card.offsetHeight;
   }
-  const v = cardAnchor().project(camera);
-  /* behind the camera: keep the last position, still inside the view */
-  const p =
-    v.z > 1
-      ? last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height)
-      : cardPos(((v.x + 1) / 2) * r.width, ((1 - v.y) / 2) * r.height, card._w, card._h, r.width, r.height);
+  const b = cardBox(t, r.width, r.height);
+  /* wholly behind the camera: keep the last position, still inside the view */
+  const p = b
+    ? cardPos(b, card._w, card._h, r.width, r.height)
+    : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
   if (!p) return;
   last = p;
   if (card._x !== p.x) {
