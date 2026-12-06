@@ -285,7 +285,8 @@ export function btn(t, fn, cls = 'btn sm') {
 export function select(kind, id) {
   S.sel = id ? { kind, id } : null;
   dirty.objs = true;
-  const t = { proj: 'proj', scr: 'scr', ppl: 'ppl', rsr: 'ppl' }[kind];
+  /* selecting shows the object's tab; deselecting leaves the tab as it is */
+  const t = id && { proj: 'proj', scr: 'scr', ppl: 'ppl', rsr: 'ppl' }[kind];
   if (t && tab !== t) setTab(t);
   else render();
 }

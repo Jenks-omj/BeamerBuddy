@@ -38,7 +38,8 @@ export function initCamera() {
     setMouse(e);
     const hit = ray.intersectObjects(pickables, false)[0];
     if (!hit) {
-      emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+      /* only the main button's click deselects: a right-click or a second touch on empty space does not */
+      if (e.button === 0 && e.isPrimary) emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
       return;
     }
     const pk = hit.object.userData.pick;

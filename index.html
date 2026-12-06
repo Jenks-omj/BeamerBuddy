@@ -16206,7 +16206,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       setMouse(e);
       const hit = ray.intersectObjects(pickables, false)[0];
       if (!hit) {
-        emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+        if (e.button === 0 && e.isPrimary) emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
         return;
       }
       const pk = hit.object.userData.pick;
@@ -17111,7 +17111,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function select(kind, id) {
     S.sel = id ? { kind, id } : null;
     dirty.objs = true;
-    const t = { proj: "proj", scr: "scr", ppl: "ppl", rsr: "ppl" }[kind];
+    const t = id && { proj: "proj", scr: "scr", ppl: "ppl", rsr: "ppl" }[kind];
     if (t && tab !== t) setTab(t);
     else render();
   }
