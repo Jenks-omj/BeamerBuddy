@@ -9,6 +9,7 @@ import { G, controls, labelsEl, renderer, scene } from '../scene/three.js';
 import { S, camera, draft } from '../state/live.js';
 import { camMode, drag, fastCam, personCam, updatePOV } from './camera.js';
 import { distLines, updateDistances } from './dimensions.js';
+import { placeCard } from './card.js';
 import { $ } from './dom.js';
 import { updateLabels } from './labels.js';
 import { refreshBound } from './panel.js';
@@ -147,4 +148,6 @@ export function loop() {
     renderer.render(scene, camera);
     updateLabels();
   }
+  /* every frame, so the card keeps up with the camera even while fast orbit hides the labels */
+  placeCard();
 }

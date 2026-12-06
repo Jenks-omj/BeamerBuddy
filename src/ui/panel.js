@@ -4,6 +4,7 @@ import { fromD, toD } from '../state/bound.js';
 import { save, saveTab } from '../state/storage.js';
 import { scrubValue } from '../core/scrub.js';
 import { S, setDraft, setTabValue, tab } from '../state/live.js';
+import { buildCard } from './card.js';
 import { $, el } from './dom.js';
 import { HELP_BY_LABEL, help } from './help.js';
 import { dirty } from './loop.js';
@@ -302,4 +303,5 @@ export function render() {
     tab
   ]();
   updateReadouts();
+  buildCard();
 }

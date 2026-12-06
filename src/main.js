@@ -13,6 +13,7 @@ import { preset } from './state/presets.js';
 import { load, loadLib, loadTab, mergeLib, wizardSeen } from './state/storage.js';
 import { LIB, S, draft, setS, setTabValue, surfaces, tab } from './state/live.js';
 import { initCamera, setCam } from './ui/camera.js';
+import { initCard } from './ui/card.js';
 import { initDimensions } from './ui/dimensions.js';
 import { initGuides } from './ui/guides.js';
 import { afterLoad, initHeader, restoreModel, setView, syncHeader } from './ui/header.js';
@@ -35,6 +36,7 @@ initCrowds();
 initOptionsPanel();
 initProposal();
 initCamera(); // picking, dragging, view toolbar
+initCard(); // the settings card beside the selected object (after the renderer: Escape focuses its canvas)
 initDimensions();
 initGuides();
 initMeasure();
