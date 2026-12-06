@@ -37,6 +37,10 @@ A browser-based 3D planner for projection in galleries, theatres and outdoor sit
   optionally with the brightness map painted on as textures. With an imported model, the export uses that
   model's own coordinates so it drops back into the original .skp in place
 - WASD camera movement, lens view and eye-level view
+- Edit right in the 3D view: click a projector or screen and a small card appears beside it with its everyday
+  settings, plus buttons to aim it, fill the screen and place it at a good level. On a selected projector, drag the
+  dot at the middle of the beam to point it at a screen (or anywhere else), and drag the arrow above it to raise or
+  lower it. Press Escape to cancel a drag, and click empty space to deselect
 
 ## Running it
 
