@@ -3,6 +3,7 @@
 // spot that fits in the view and keeps clear of the areas it must not cover. If no side is clear where it is centred,
 // each side slides along its edge to clear them. If nothing is clear at all, it takes the spot that covers the least:
 // the view's own controls (hard) count most, then the handles (avoid), then the object, then the target (soft).
+// A spot that covers a control or a handle says so (covers), for the card to dock instead.
 // Plain pixels, top-left origin.
 
 /* scores for the last resort: covering one of these costs this much */
@@ -14,16 +15,19 @@ const SIDES = ['right', 'left', 'below', 'above'];
    legend, which must stay usable; soft: the target screen, kept in sight where a side allows it. Each is an area
    (a box, or a point { x, y, r } with r its radius, 0 by default), a list of them, or null.
    prefer: the side the card is on now, tried first. hold: a spot { x, y, side } kept as it is while it is still in the
-   view and clear (a handle drag, say). Returns whole-pixel { x, y, side } for the card's top-left corner */
+   view and clear (a handle drag, say). pad: extra room kept around each area to avoid, so a card that has docked
+   comes back only once the handles are well clear (no flicker between the two).
+   Returns whole-pixel { x, y, side } for the card's top-left corner. When nothing is clear and the least-bad spot
+   covers one of the view's controls or a handle, it also has covers: 'hard' or 'avoid' */
 export function cardPos(
   box,
   w,
   h,
   W,
   H,
-  { gap = 16, margin = 8, avoid = null, soft = null, hard = null, prefer = null, hold = null } = {},
+  { gap = 16, margin = 8, avoid = null, soft = null, hard = null, prefer = null, hold = null, pad = 0 } = {},
 ) {
-  const A = areas(avoid),
+  const A = areas(avoid).map((a) => grow(a, pad)),
     K = areas(hard),
     F = areas(soft);
   const hits = (p, list) => list.filter((a) => overlaps(p, w, h, a)).length;
@@ -84,6 +88,8 @@ export function cardPos(
         bestCost = c;
       }
     }
+  if (hits(best, K)) return { ...best, covers: 'hard' };
+  if (hits(best, A)) return { ...best, covers: 'avoid' };
   return best;
 }
 
@@ -110,10 +116,27 @@ export function areaBox(a) {
   return { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r };
 }
 
-/* Docked (a narrow view): at the top when the object or a handle is in the bottom half of the view, else at the
-   bottom. items: the object's box and the handles, as areas; nulls are skipped */
-export function dockTop(H, items) {
-  return areas(items).some((a) => (a.y0 + a.y1) / 2 > H / 2);
+/* Docked: on the side where it covers fewer handles, at the height dockHeight gives it there; then in the half of the
+   view with fewer handles in it; then, with as many in each, at the top when the object is in the bottom half, else
+   at the bottom. box: the object's box (or null); handles: the aim dot and height arrow, as areas; nulls are skipped.
+   inset: how far in the card sits at the [top, bottom]; min: its least height */
+export function dockTop(H, box, handles = [], { inset = [0, 0], min = 0, margin = 8 } = {}) {
+  const low = (a) => (a.y0 + a.y1) / 2 > H / 2;
+  const hs = areas(handles);
+  const covered = (top) => {
+    const d = inset[top ? 0 : 1],
+      ht = dockHeight(H, top, d, hs, { margin, min });
+    const y0 = top ? d : H - d - ht,
+      y1 = y0 + ht;
+    return hs.filter((a) => a.y0 < y1 && y0 < a.y1).length;
+  };
+  const ct = covered(true),
+    cb = covered(false);
+  if (ct !== cb) return ct < cb;
+  const down = hs.filter(low).length,
+    up = hs.length - down;
+  if (up !== down) return down > up;
+  return areas(box).some(low);
 }
 
 /* how far in from its edge (top or bottom) the docked card sits, to keep clear of the view's controls on that half */
@@ -127,6 +150,17 @@ export function dockInset(H, hard, top, margin = 8) {
   return Math.round(d);
 }
 
+/* how tall the docked card may be: its own half of the view less its inset, and short of each handle (by margin) that
+   it can stop short of while staying at least min tall; a handle closer to its edge than that is given up */
+export function dockHeight(H, top, inset, handles = [], { margin = 8, min = 0 } = {}) {
+  let room = H / 2 - inset;
+  for (const a of areas(handles)) {
+    const r = top ? a.y0 - margin - inset : H - inset - a.y1 - margin;
+    if (r >= min) room = Math.min(room, r);
+  }
+  return Math.round(Math.max(min, room));
+}
+
 /* Lens view: the camera is at the lens, so the card has nothing to sit beside. It takes the top-right corner, moved
    down past any of the view's controls there */
 export function cornerPos(w, h, W, H, { margin = 8, hard = null } = {}) {
@@ -137,5 +171,6 @@ export function cornerPos(w, h, W, H, { margin = 8, hard = null } = {}) {
   return clampCard(x, y, w, h, W, H, margin);
 }
 
+const grow = (a, d) => (d ? { x0: a.x0 - d, y0: a.y0 - d, x1: a.x1 + d, y1: a.y1 + d } : a);
 const areas = (a) => (Array.isArray(a) ? a : [a]).filter(Boolean).map(areaBox);
 const overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;

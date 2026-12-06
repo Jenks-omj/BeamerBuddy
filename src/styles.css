@@ -666,6 +666,10 @@ main {
   max-height: 50%;
   border-radius: 8px 8px 0 0;
 }
+/* docked along the top: its rounded corners face down, into the view */
+#card.dock.docktop {
+  border-radius: 0 0 8px 8px;
+}
 #card .cardbody {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,6 @@
 // The card over the 3D view: the everyday settings of the selected projector or screen, right beside it.
 // Its fields are the panel's own num/sel builders with ids of their own (c-…), so refreshBound keeps both in step.
-import { boxOf, cardPos, clampCard, cornerPos, dockInset, dockTop } from '../core/cardpos.js';
+import { boxOf, cardPos, clampCard, cornerPos, dockHeight, dockInset, dockTop } from '../core/cardpos.js';
 import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
@@ -13,6 +13,9 @@ import { helpFor, screenVerdict } from './help.js';
 import { btn, fld, num, refreshBound, sel, select, setTab } from './panel.js';
 /* the view is narrower than this: the card docks along its top or bottom instead of floating beside the object */
 const DOCK_W = 640;
+/* a card docked because every floating spot would cover a handle floats again only once a spot keeps this much more
+   room (px) around the handles, so it doesn't flicker between the two as the camera moves */
+const UNDOCK_PAD = 24;
 /* docked, the card's least height (its header and a row of fields) however short the view is */
 const DOCK_MIN_H = 120;
 /* the view's controls the card must leave usable: the toolbar, the HUD chips and the legend */
@@ -27,6 +30,8 @@ let card,
   stale = true,
   /* docked and folded down to its header (view only, never saved) */
   folded = false,
+  /* docked though the view is wide enough, because floating it would cover the aim dot or height arrow (view only) */
+  crowded = false,
   /* where focus was before it came into the card, for Escape to send it back */
   returnTo = null;
 /* runs where this section ran before, in start-up order (called from main.js) */
@@ -266,8 +271,23 @@ function measure() {
 function put(k, v) {
   if (card.style[k] !== v) card.style[k] = v;
 }
-/* each frame: follow the object, dock in a narrow view, and catch selection changes made without a panel redraw
-   (a camera mode change, say). Writes the style only when the whole-pixel position changes */
+/* the floating card's size, card._w and card._h, measured at most cap tall. Docked, the card is put back to floating
+   for the measure and straight back again, within this frame, so nothing is drawn in between */
+function floatSize(cap) {
+  const docked = card.classList.contains('dock'),
+    mh = card.style.maxHeight;
+  if (docked) card.classList.remove('dock');
+  card.style.maxHeight = cap;
+  card._w = card.offsetWidth;
+  card._h = card.offsetHeight;
+  if (docked) {
+    card.classList.add('dock');
+    card.style.maxHeight = mh;
+  }
+}
+/* each frame: follow the object, dock in a narrow view (or when floating would cover a handle), and catch selection
+   changes made without a panel redraw (a camera mode change, say). Writes the style only when the whole-pixel position
+   changes */
 export function placeCard() {
   if (!card) return;
   const t = target();
@@ -278,48 +298,60 @@ export function placeCard() {
   if (stale) measure();
   /* Lens view: the camera sits at the lens, so the card has no spot beside it on screen */
   const lens = camMode === 'pov';
-  const dock = vw < DOCK_W;
+  const b = lens ? null : cardBox(t, vw, vh);
+  const handles = lens ? [] : [aimDotXY(), arrowXY()];
+  /* floating, never taller than the view below its toolbar and HUD (it scrolls if it must), so there is always a spot
+     clear of them */
+  const cap = Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + 'px';
+  let dock = vw < DOCK_W,
+    p = null;
+  if (!dock) {
+    if (!card._w) floatSize(cap);
+    const w = card._w,
+      h = card._h;
+    /* Lens view: the top-right corner. Otherwise beside the object, on the side it is on now while that is still clear,
+       and held still through a handle drag unless a handle moves under it. Wholly behind the camera: the last
+       position, still inside the view */
+    p = lens
+      ? cornerPos(w, h, vw, vh, { hard: chrome })
+      : b
+        ? cardPos(b, w, h, vw, vh, {
+            avoid: handles,
+            hard: chrome,
+            soft: targetBox(t, vw, vh),
+            prefer: last && last.side,
+            hold: handleDrag && last,
+            pad: crowded ? UNDOCK_PAD : 0,
+          })
+        : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
+    /* no spot clear of the handles: dock rather than cover them. Docked for that, it floats again only once a spot
+       is well clear, and never in the middle of a handle drag */
+    if (lens) crowded = false;
+    else if (b && !(crowded && handleDrag)) crowded = !!(p && p.covers);
+    dock = crowded;
+  }
   if (card.classList.contains('dock') !== dock) {
     card.classList.toggle('dock', dock);
-    card._w = 0;
     card.style.left = card.style.top = card.style.bottom = card.style.maxHeight = '';
     card._x = card._y = null;
   }
-  const b = lens ? null : cardBox(t, vw, vh);
-  const handles = lens ? [] : [aimDotXY(), arrowXY()];
   if (dock) {
-    /* along the top when the object or a handle is low in the view, else along the bottom; clear of the controls */
-    const top = !lens && dockTop(vh, [b, ...handles]);
+    /* on the side where it covers fewer handles (then the half with fewer, then the object's); clear of the controls */
+    const top =
+      !lens &&
+      dockTop(vh, b, handles, { inset: [dockInset(vh, chrome, true), dockInset(vh, chrome, false)], min: DOCK_MIN_H });
+    card.classList.toggle('docktop', top);
     const inset = dockInset(vh, chrome, top),
       d = inset + 'px';
     put('top', top ? d : 'auto');
     put('bottom', top ? 'auto' : d);
-    /* it stays in its own half of the view (it scrolls if it must), so the object in the other half stays in sight */
-    put('maxHeight', Math.round(Math.max(DOCK_MIN_H, vh / 2 - inset)) + 'px');
+    /* it stays in its own half of the view (it scrolls if it must) and short of the handles where it can, so they and
+       the object stay in sight */
+    put('maxHeight', dockHeight(vh, top, inset, handles, { min: DOCK_MIN_H }) + 'px');
     return;
   }
-  /* never taller than the view below its toolbar and HUD (it scrolls if it must), so there is always a spot clear of them */
-  put('maxHeight', Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + 'px');
-  if (!card._w) {
-    card._w = card.offsetWidth;
-    card._h = card.offsetHeight;
-  }
-  const w = card._w,
-    h = card._h;
-  /* Lens view: the top-right corner. Otherwise beside the object, on the side it is on now while that is still clear,
-     and held still through a handle drag unless a handle moves under it. Wholly behind the camera: the last position,
-     still inside the view */
-  const p = lens
-    ? cornerPos(w, h, vw, vh, { hard: chrome })
-    : b
-      ? cardPos(b, w, h, vw, vh, {
-          avoid: handles,
-          hard: chrome,
-          soft: targetBox(t, vw, vh),
-          prefer: last && last.side,
-          hold: handleDrag && last,
-        })
-      : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
+  card.classList.remove('docktop');
+  put('maxHeight', cap);
   if (!p) return;
   last = p;
   if (card._x !== p.x) {

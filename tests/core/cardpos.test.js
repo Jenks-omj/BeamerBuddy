@@ -2,7 +2,16 @@
 // below, else above, held 8 px inside the view in whole pixels.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { areaBox, boxOf, cardPos, clampCard, cornerPos, dockInset, dockTop } from '../../src/core/cardpos.js';
+import {
+  areaBox,
+  boxOf,
+  cardPos,
+  clampCard,
+  cornerPos,
+  dockHeight,
+  dockInset,
+  dockTop,
+} from '../../src/core/cardpos.js';
 
 const W = 1000,
   H = 600,
@@ -159,11 +168,74 @@ test('hold keeps a spot that is still clear, whatever the usual order says', () 
   /* a held spot that has left the view is placed afresh too */
   assert.equal(cardPos(b, w, h, 700, H, { hold }).x, 184);
 });
-test('dockTop: dock at the top when the object or a handle is in the bottom half', () => {
-  assert.equal(dockTop(600, [box(100, 100, 200, 200)]), false);
-  assert.equal(dockTop(600, [box(100, 100, 200, 200), { x: 300, y: 450, r: 14 }]), true);
-  assert.equal(dockTop(600, [box(100, 350, 200, 450)]), true);
-  assert.equal(dockTop(600, [null, null]), false);
+test('dockTop: no handles in view: the object decides; at the top when it is in the bottom half', () => {
+  assert.equal(dockTop(600, box(100, 100, 200, 200), []), false);
+  assert.equal(dockTop(600, box(100, 350, 200, 450), [null, null]), true);
+  assert.equal(dockTop(600, null, [null, null]), false);
+  assert.equal(dockTop(600, null), false);
+});
+test('dockTop: a handle in the bottom half and none in the top: at the top', () =>
+  assert.equal(dockTop(600, box(100, 100, 200, 200), [{ x: 300, y: 450, r: 14 }, null]), true));
+
+/* ---------- residuals: the dock takes the half with fewer handles; a card that can only cover a handle docks ---------- */
+
+test('dockTop: the dot high and the arrow just above the middle, the lens low: at the bottom, clear of both handles', () =>
+  /* the Gallery at about 450 × 656: docking at the top (where the lens is low) would cover the dot and the arrow */
+  assert.equal(
+    dockTop(656, box(208, 330, 232, 354), [
+      { x: 240, y: 120, r: 14 },
+      { x: 220, y: 310, r: 14 },
+    ]),
+    false,
+  ));
+test('dockTop: both handles in the bottom half, the object high: at the top', () =>
+  assert.equal(
+    dockTop(600, box(100, 100, 200, 200), [
+      { x: 300, y: 420, r: 14 },
+      { x: 150, y: 500, r: 14 },
+    ]),
+    true,
+  ));
+test('dockTop: as many handles in each half: the object breaks the tie', () => {
+  const hs = [
+    { x: 300, y: 100, r: 14 },
+    { x: 300, y: 500, r: 14 },
+  ];
+  assert.equal(dockTop(600, box(100, 400, 200, 450), hs), true);
+  assert.equal(dockTop(600, box(100, 100, 200, 150), hs), false);
+});
+/* a tight view: only the right of the box has room; the toolbar fills the left, so every other spot covers it */
+const tight = { W: 520, H: 200, b: box(100, 50, 150, 150), hard: [box(0, 0, 160, 200)] };
+test('cardPos: a clear spot says it covers nothing', () => {
+  const p = cardPos(tight.b, w, h, tight.W, tight.H, { hard: tight.hard, avoid: { x: 380, y: 100 } });
+  assert.deepEqual(p, { x: 166, y: 50, side: 'right' });
+  assert.equal(p.covers, undefined);
+});
+test('cardPos: the only spot covers a handle: it says so, for the card to dock instead', () => {
+  const p = cardPos(tight.b, w, h, tight.W, tight.H, { hard: tight.hard, avoid: { x: 300, y: 100, r: 14 } });
+  assert.equal(p.covers, 'avoid');
+  assert.equal(cardPos(box(450, 250, 550, 350), 900, 500, W, H, { avoid: { x: 500, y: 300 } }).covers, 'avoid');
+});
+test('cardPos: covering the object or the target only is not covering a handle', () => {
+  assert.equal(
+    cardPos(box(480, 280, 504, 304), 600, 500, W, H, { avoid: { x: 700, y: 300, r: 14 } }).covers,
+    undefined,
+  );
+  assert.equal(cardPos(box(400, 200, 500, 300), w, h, W, H, { soft: [box(0, 0, W, H)] }).covers, undefined);
+});
+test('cardPos: every spot covers one of the view controls: it says so', () =>
+  assert.equal(cardPos(box(400, 200, 500, 300), w, h, W, H, { hard: [box(0, 0, W, H)] }).covers, 'hard'));
+test('cardPos: pad keeps that much more room around the handles, so a docked card waits for a clear margin', () => {
+  /* the right-hand spot ends at x 366, 14 px short of the dot: clear with no pad, not with a 24 px pad */
+  const o = { hard: tight.hard, avoid: { x: 380, y: 100 } };
+  assert.equal(cardPos(tight.b, w, h, tight.W, tight.H, o).covers, undefined);
+  assert.equal(cardPos(tight.b, w, h, tight.W, tight.H, { ...o, pad: 24 }).covers, 'avoid');
+  /* far enough off, the pad changes nothing */
+  const far = { hard: tight.hard, avoid: { x: 420, y: 100 } };
+  assert.deepEqual(
+    cardPos(tight.b, w, h, tight.W, tight.H, { ...far, pad: 24 }),
+    cardPos(tight.b, w, h, tight.W, tight.H, far),
+  );
 });
 test('dockInset: the docked card stays clear of the toolbar at the top and the legend at the bottom', () => {
   const chrome = [box(10, 10, 300, 40), box(200, 10, 440, 90), box(10, 540, 290, 590)];
@@ -176,4 +248,50 @@ test('cornerPos: Lens view puts the card in the top-right corner, below the tool
   assert.deepEqual(cornerPos(w, h, W, H, { hard: [box(500, 10, 990, 70)] }), { x: 792, y: 78 });
   /* a toolbar elsewhere changes nothing */
   assert.deepEqual(cornerPos(w, h, W, H, { hard: [box(10, 10, 300, 40)] }), { x: 792, y: 8 });
+});
+test('dockHeight: the docked card takes its half, less the inset', () => {
+  assert.equal(dockHeight(656, false, 103, []), 225);
+  assert.equal(dockHeight(656, true, 120, [null]), 208);
+});
+test('dockHeight: it stops short of a handle just over the middle, in the other half', () => {
+  /* the Gallery at 640 × 656: docked at the bottom above the legend, the arrow centred at y 324 reaches 338 */
+  assert.equal(
+    dockHeight(656, false, 103, [
+      { x: 145, y: 324, r: 14 },
+      { x: 371, y: 172, r: 14 },
+    ]),
+    207,
+  );
+  /* docked at the top below the toolbar, a handle at y 340 (top edge 326) */
+  assert.equal(dockHeight(656, true, 111, [{ x: 100, y: 340, r: 14 }]), 207);
+  /* a handle in its own half too close to its edge to clear at its least height is given up */
+  assert.equal(dockHeight(656, false, 103, [{ x: 145, y: 500, r: 14 }], { min: 120 }), 225);
+});
+test('dockHeight: a handle it could clear only by going under its least height is given up: it takes its half', () =>
+  assert.equal(dockHeight(300, false, 0, [{ x: 1, y: 149, r: 30 }], { min: 120 }), 150));
+test('dockHeight: it stops short of a handle in its own half when it can stay at least min tall', () =>
+  /* docked at the bottom above the legend, a handle at y 380 (bottom edge 394): 656 - 103 - 394 - 8 */
+  assert.equal(dockHeight(656, false, 103, [{ x: 145, y: 380, r: 14 }], { min: 120 }), 151));
+test('dockTop: the dot high and the arrow just below the middle, the lens low: at the bottom, short of the arrow', () =>
+  /* the Gallery at 640 × 656 while orbiting: one handle in each half and the lens low, so the tie-break said top, where
+     the card (at least 120 tall below the toolbar) covers the dot; at the bottom it stops short of the arrow */
+  assert.equal(
+    dockTop(
+      656,
+      box(300, 360, 324, 384),
+      [
+        { x: 334, y: 164, r: 14 },
+        { x: 330, y: 340, r: 14 },
+      ],
+      { inset: [111, 103], min: 120 },
+    ),
+    false,
+  ));
+test('dockTop: each side covers a handle: back to the half with fewer handles, then the object', () => {
+  const hs = [
+    { x: 100, y: 150, r: 14 },
+    { x: 100, y: 500, r: 14 },
+  ];
+  assert.equal(dockTop(656, box(100, 400, 124, 424), hs, { inset: [111, 103], min: 120 }), true);
+  assert.equal(dockTop(656, box(100, 200, 124, 224), hs, { inset: [111, 103], min: 120 }), false);
 });

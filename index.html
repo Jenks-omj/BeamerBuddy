@@ -679,6 +679,10 @@ main {
   max-height: 50%;
   border-radius: 8px 8px 0 0;
 }
+/* docked along the top: its rounded corners face down, into the view */
+#card.dock.docktop {
+  border-radius: 0 0 8px 8px;
+}
 #card .cardbody {
   display: flex;
   flex-direction: column;
@@ -9119,8 +9123,8 @@ textarea.notes {
   // src/core/cardpos.js
   var COST = { hard: 1e3, avoid: 100, box: 10, soft: 1 };
   var SIDES = ["right", "left", "below", "above"];
-  function cardPos(box, w, h, W, H, { gap = 16, margin = 8, avoid = null, soft = null, hard = null, prefer = null, hold: hold2 = null } = {}) {
-    const A = areas(avoid), K = areas(hard), F = areas(soft);
+  function cardPos(box, w, h, W, H, { gap = 16, margin = 8, avoid = null, soft = null, hard = null, prefer = null, hold: hold2 = null, pad = 0 } = {}) {
+    const A = areas(avoid).map((a) => grow(a, pad)), K = areas(hard), F = areas(soft);
     const hits = (p, list) => list.filter((a) => overlaps(p, w, h, a)).length;
     const clear = (p, keepSoft) => !overlaps(p, w, h, box) && !hits(p, K) && !hits(p, A) && !(keepSoft && hits(p, F));
     if (hold2) {
@@ -9170,6 +9174,8 @@ textarea.notes {
           bestCost = c;
         }
       }
+    if (hits(best, K)) return { ...best, covers: "hard" };
+    if (hits(best, A)) return { ...best, covers: "avoid" };
     return best;
   }
   function clampCard(x, y, w, h, W, H, margin = 8) {
@@ -9188,8 +9194,19 @@ textarea.notes {
     const r = a.r || 0;
     return { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r };
   }
-  function dockTop(H, items) {
-    return areas(items).some((a) => (a.y0 + a.y1) / 2 > H / 2);
+  function dockTop(H, box, handles = [], { inset = [0, 0], min = 0, margin = 8 } = {}) {
+    const low = (a) => (a.y0 + a.y1) / 2 > H / 2;
+    const hs = areas(handles);
+    const covered = (top) => {
+      const d = inset[top ? 0 : 1], ht = dockHeight(H, top, d, hs, { margin, min });
+      const y0 = top ? d : H - d - ht, y1 = y0 + ht;
+      return hs.filter((a) => a.y0 < y1 && y0 < a.y1).length;
+    };
+    const ct = covered(true), cb = covered(false);
+    if (ct !== cb) return ct < cb;
+    const down = hs.filter(low).length, up = hs.length - down;
+    if (up !== down) return down > up;
+    return areas(box).some(low);
   }
   function dockInset(H, hard, top, margin = 8) {
     let d = 0;
@@ -9200,6 +9217,14 @@ textarea.notes {
     }
     return Math.round(d);
   }
+  function dockHeight(H, top, inset, handles = [], { margin = 8, min = 0 } = {}) {
+    let room = H / 2 - inset;
+    for (const a of areas(handles)) {
+      const r = top ? a.y0 - margin - inset : H - inset - a.y1 - margin;
+      if (r >= min) room = Math.min(room, r);
+    }
+    return Math.round(Math.max(min, room));
+  }
   function cornerPos(w, h, W, H, { margin = 8, hard = null } = {}) {
     const K = areas(hard).sort((a, b) => a.y0 - b.y0);
     const x = W - margin - w;
@@ -9207,6 +9232,7 @@ textarea.notes {
     for (const a of K) if (overlaps({ x, y }, w, h, a)) y = a.y1 + margin;
     return clampCard(x, y, w, h, W, H, margin);
   }
+  var grow = (a, d) => d ? { x0: a.x0 - d, y0: a.y0 - d, x1: a.x1 + d, y1: a.y1 + d } : a;
   var areas = (a) => (Array.isArray(a) ? a : [a]).filter(Boolean).map(areaBox);
   var overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;
 
@@ -16447,6 +16473,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
 
   // src/ui/card.js
   var DOCK_W = 640;
+  var UNDOCK_PAD = 24;
   var DOCK_MIN_H = 120;
   var CHROME = [".viewbtns", ".hud", "#legend"];
   var card;
@@ -16457,6 +16484,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var chrome = [];
   var stale = true;
   var folded = false;
+  var crowded = false;
   var returnTo = null;
   function initCard() {
     card = $("#card");
@@ -16663,6 +16691,17 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function put(k, v) {
     if (card.style[k] !== v) card.style[k] = v;
   }
+  function floatSize(cap) {
+    const docked = card.classList.contains("dock"), mh = card.style.maxHeight;
+    if (docked) card.classList.remove("dock");
+    card.style.maxHeight = cap;
+    card._w = card.offsetWidth;
+    card._h = card.offsetHeight;
+    if (docked) {
+      card.classList.add("dock");
+      card.style.maxHeight = mh;
+    }
+  }
   function placeCard() {
     if (!card) return;
     const t = target();
@@ -16672,36 +16711,41 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (title && title.textContent !== t.obj.name) title.textContent = t.obj.name;
     if (stale) measure();
     const lens = camMode === "pov";
-    const dock = vw < DOCK_W;
+    const b = lens ? null : cardBox(t, vw, vh);
+    const handles = lens ? [] : [aimDotXY(), arrowXY()];
+    const cap = Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + "px";
+    let dock = vw < DOCK_W, p = null;
+    if (!dock) {
+      if (!card._w) floatSize(cap);
+      const w = card._w, h = card._h;
+      p = lens ? cornerPos(w, h, vw, vh, { hard: chrome }) : b ? cardPos(b, w, h, vw, vh, {
+        avoid: handles,
+        hard: chrome,
+        soft: targetBox(t, vw, vh),
+        prefer: last && last.side,
+        hold: handleDrag && last,
+        pad: crowded ? UNDOCK_PAD : 0
+      }) : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
+      if (lens) crowded = false;
+      else if (b && !(crowded && handleDrag)) crowded = !!(p && p.covers);
+      dock = crowded;
+    }
     if (card.classList.contains("dock") !== dock) {
       card.classList.toggle("dock", dock);
-      card._w = 0;
       card.style.left = card.style.top = card.style.bottom = card.style.maxHeight = "";
       card._x = card._y = null;
     }
-    const b = lens ? null : cardBox(t, vw, vh);
-    const handles = lens ? [] : [aimDotXY(), arrowXY()];
     if (dock) {
-      const top = !lens && dockTop(vh, [b, ...handles]);
+      const top = !lens && dockTop(vh, b, handles, { inset: [dockInset(vh, chrome, true), dockInset(vh, chrome, false)], min: DOCK_MIN_H });
+      card.classList.toggle("docktop", top);
       const inset = dockInset(vh, chrome, top), d = inset + "px";
       put("top", top ? d : "auto");
       put("bottom", top ? "auto" : d);
-      put("maxHeight", Math.round(Math.max(DOCK_MIN_H, vh / 2 - inset)) + "px");
+      put("maxHeight", dockHeight(vh, top, inset, handles, { min: DOCK_MIN_H }) + "px");
       return;
     }
-    put("maxHeight", Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + "px");
-    if (!card._w) {
-      card._w = card.offsetWidth;
-      card._h = card.offsetHeight;
-    }
-    const w = card._w, h = card._h;
-    const p = lens ? cornerPos(w, h, vw, vh, { hard: chrome }) : b ? cardPos(b, w, h, vw, vh, {
-      avoid: handles,
-      hard: chrome,
-      soft: targetBox(t, vw, vh),
-      prefer: last && last.side,
-      hold: handleDrag && last
-    }) : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
+    card.classList.remove("docktop");
+    put("maxHeight", cap);
     if (!p) return;
     last = p;
     if (card._x !== p.x) {
