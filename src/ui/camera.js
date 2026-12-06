@@ -9,7 +9,7 @@ import { personH } from '../scene/objects.js';
 import { OCAM, PCAM, controls, fitCam, renderer, viewAspect } from '../scene/three.js';
 import { save } from '../state/storage.js';
 import { S, camera, pickables, setCamera, setDraft, setGuideSnap } from '../state/live.js';
-import { $, toast } from './dom.js';
+import { $, VIEW_HINT, toast } from './dom.js';
 import { guideDown, guideMove, guideTool, guideUp, setGuideTool, snapToGuides } from './guides.js';
 import { dirty } from './loop.js';
 import { measDown, measMove, measTool, measUp } from './measure.js';
@@ -35,7 +35,10 @@ export function initCamera() {
     }
     setMouse(e);
     const hit = ray.intersectObjects(pickables, false)[0];
-    if (!hit) return;
+    if (!hit) {
+      emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+      return;
+    }
     const pk = hit.object.userData.pick;
     const arr =
       pk.kind === 'proj' ? S.projectors : pk.kind === 'scr' ? S.screens : pk.kind === 'rsr' ? S.risers : S.people;
@@ -85,6 +88,14 @@ export function initCamera() {
     dirty.compute = true;
   });
   renderer.domElement.addEventListener('pointerup', endDrag);
+  /* a click (not an orbit drag) on empty space deselects */
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const d = emptyDown;
+    emptyDown = null;
+    if (!d || !S.sel) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4 && performance.now() - d.t < 400) select(S.sel.kind, null);
+  });
+  renderer.domElement.addEventListener('pointercancel', () => (emptyDown = null));
   renderer.domElement.addEventListener('pointercancel', endDrag);
   $('#guideBtn').addEventListener('click', () => setGuideTool(!guideTool));
   try {
@@ -163,9 +174,7 @@ export function setCam(m) {
     }
     povId = p.id;
     $('#hint').textContent = `Looking through ${p.name}’s lens · choose Orbit to leave`;
-  } else if (m !== 'person')
-    $('#hint').textContent =
-      'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';
+  } else if (m !== 'person') $('#hint').textContent = VIEW_HINT;
 }
 export let povId = null,
   personCam = null;
@@ -218,6 +227,7 @@ export function groundPlane() {
   return new THREE.Plane().setFromNormalAndCoplanarPoint(n, V(W / 2, 0, L / 2));
 }
 export let drag = null;
+let emptyDown = null;
 /* move the dragged object toward (x, z); a projector or screen stops at walls and slides along them */
 function moveTo(x, z) {
   const o = drag.obj,

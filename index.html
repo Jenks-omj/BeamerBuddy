@@ -1572,7 +1572,7 @@ textarea.notes {
     <section id="view" aria-label="3D venue">
       <div id="labels"></div>
       <div id="card" role="group" hidden></div>
-      <div class="hud"><div class="chip" id="hint">Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
+      <div class="hud"><div class="chip" id="hint">Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
         <dt>Click + drag</dt><dd>From a wall or screen into the room; on the floor, measures from the nearest wall</dd>
         <dt>Click, move, click</dt><dd>Same, without holding the button</dd>
         <dt><kbd>0–9</kbd> <kbd>Enter</kbd></dt><dd>Type an exact distance while placing</dd>
@@ -9920,7 +9920,7 @@ textarea.notes {
       if (guideTool) setGuideTool(false);
     }
     renderer.domElement.style.cursor = kind ? "crosshair" : "";
-    $("#hint").textContent = kind ? CROWD_HINT(kind) : "Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster";
+    $("#hint").textContent = kind ? CROWD_HINT(kind) : VIEW_HINT;
   }
   function crowdRect(d) {
     const { W, L } = siteDims(), walled = S.mode === "indoor" || S.mode === "theatre", cl = (v, m) => walled ? clamp(v, 0, m) : v;
@@ -14692,7 +14692,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     $("#guideHelp").hidden = !on;
     renderer.domElement.style.cursor = on ? "crosshair" : "";
     if (!on) cancelGuide();
-    $("#hint").textContent = on ? GUIDE_HINT : "Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster";
+    $("#hint").textContent = on ? GUIDE_HINT : VIEW_HINT;
   }
   var roundT = (t) => {
     const st = S.units === "ft" ? 1 / 12 / FT : 0.01;
@@ -15212,7 +15212,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     $("#measBtn").setAttribute("aria-pressed", on ? "true" : "false");
     if (on && guideTool) setGuideTool(false);
     renderer.domElement.style.cursor = on ? "crosshair" : "";
-    $("#hint").textContent = on ? MEAS_HINT : "Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster";
+    $("#hint").textContent = on ? MEAS_HINT : VIEW_HINT;
   }
   function measDown(e) {
     mDown = { x: e.clientX, y: e.clientY };
@@ -15710,7 +15710,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       }
       setMouse(e);
       const hit = ray.intersectObjects(pickables, false)[0];
-      if (!hit) return;
+      if (!hit) {
+        emptyDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+        return;
+      }
       const pk = hit.object.userData.pick;
       const arr = pk.kind === "proj" ? S.projectors : pk.kind === "scr" ? S.screens : pk.kind === "rsr" ? S.risers : S.people;
       const obj = arr.find((o) => o.id === pk.id);
@@ -15755,6 +15758,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dirty.compute = true;
     });
     renderer.domElement.addEventListener("pointerup", endDrag);
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      const d = emptyDown;
+      emptyDown = null;
+      if (!d || !S.sel) return;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4 && performance.now() - d.t < 400) select(S.sel.kind, null);
+    });
+    renderer.domElement.addEventListener("pointercancel", () => emptyDown = null);
     renderer.domElement.addEventListener("pointercancel", endDrag);
     $("#guideBtn").addEventListener("click", () => setGuideTool(!guideTool));
     try {
@@ -15823,8 +15833,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       }
       povId = p.id;
       $("#hint").textContent = `Looking through ${p.name}’s lens · choose Orbit to leave`;
-    } else if (m !== "person")
-      $("#hint").textContent = "Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster";
+    } else if (m !== "person") $("#hint").textContent = VIEW_HINT;
   }
   var povId = null;
   var personCam = null;
@@ -15875,6 +15884,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return new THREE.Plane().setFromNormalAndCoplanarPoint(n, V(W / 2, 0, L / 2));
   }
   var drag = null;
+  var emptyDown = null;
   function moveTo(x, z) {
     const o = drag.obj, k = drag.pk.kind;
     const hit = drag.walls && venueHit(k === "proj" ? PROJ_CLR : SCR_CLR);
@@ -16624,6 +16634,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   }
 
   // src/ui/dom.js
+  var VIEW_HINT = "Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster";
   var $ = (s, r = document) => r.querySelector(s);
   var el = (t, c, h) => {
     const e = document.createElement(t);

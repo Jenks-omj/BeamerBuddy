@@ -10,7 +10,7 @@ import { PT, RISER_H, RISER_SIZES, newPerson, uid } from '../../state/plan.js';
 import { save } from '../../state/storage.js';
 import { S, surfaces, tab } from '../../state/live.js';
 import { camMode, groundPlane, personView, ray, setMouse } from '../camera.js';
-import { $, el, esc, toast } from '../dom.js';
+import { $, VIEW_HINT, el, esc, toast } from '../dom.js';
 import { guideTool, setGuideTool, wallNames } from '../guides.js';
 import { typing } from '../loop.js';
 import { measTool, setMeasTool } from '../measure.js';
@@ -204,9 +204,7 @@ export function setCrowdTool(kind) {
     if (guideTool) setGuideTool(false);
   }
   renderer.domElement.style.cursor = kind ? 'crosshair' : '';
-  $('#hint').textContent = kind
-    ? CROWD_HINT(kind)
-    : 'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';
+  $('#hint').textContent = kind ? CROWD_HINT(kind) : VIEW_HINT;
 }
 export function crowdRect(d) {
   const { W, L } = siteDims(),

@@ -1,6 +1,9 @@
 // Small DOM helpers: $, el, esc, toast, copy-to-clipboard, and the modal dialog.
 import { view } from '../scene/three.js';
 import { btn } from './panel.js';
+/* the default hint under the 3D view (also written literally in index.html) */
+export const VIEW_HINT =
+  'Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster';
 export const $ = (s, r = document) => r.querySelector(s);
 export const el = (t, c, h) => {
   const e = document.createElement(t);

@@ -9,7 +9,7 @@ import { uid } from '../state/plan.js';
 import { save } from '../state/storage.js';
 import { S, camera, surfaces, tab } from '../state/live.js';
 import { camMode, ray, setMouse } from './camera.js';
-import { $, esc, toast } from './dom.js';
+import { $, VIEW_HINT, esc, toast } from './dom.js';
 import { guideTool, setGuideTool } from './guides.js';
 import { typing } from './loop.js';
 import { projCenter } from './mounting.js';
@@ -229,9 +229,7 @@ export function setMeasTool(on) {
   $('#measBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
   if (on && guideTool) setGuideTool(false);
   renderer.domElement.style.cursor = on ? 'crosshair' : '';
-  $('#hint').textContent = on
-    ? MEAS_HINT
-    : 'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';
+  $('#hint').textContent = on ? MEAS_HINT : VIEW_HINT;
 }
 /* a click (not a drag, which still orbits) sets the start, then the end */
 export function measDown(e) {

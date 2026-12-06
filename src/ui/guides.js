@@ -11,7 +11,7 @@ import { sameGuide, uid } from '../state/plan.js';
 import { save } from '../state/storage.js';
 import { S, guideSnap, setGuideSnap, surfaces, tab } from '../state/live.js';
 import { camMode, ray, setMouse } from './camera.js';
-import { $, el, esc, toast } from './dom.js';
+import { $, VIEW_HINT, el, esc, toast } from './dom.js';
 import { typing } from './loop.js';
 import { measTool, setMeasTool } from './measure.js';
 import { btn, changed, chk, fld, num, panel, render, sec, sel, setTab } from './panel.js';
@@ -302,9 +302,7 @@ export function setGuideTool(on) {
   $('#guideHelp').hidden = !on;
   renderer.domElement.style.cursor = on ? 'crosshair' : '';
   if (!on) cancelGuide();
-  $('#hint').textContent = on
-    ? GUIDE_HINT
-    : 'Drag objects to move them · drag space to orbit · WASD to walk, Q/E down/up, Shift for faster';
+  $('#hint').textContent = on ? GUIDE_HINT : VIEW_HINT;
 }
 /* what a click hit: the wall the guide is measured from (axis + unit vector into the room) and the run along that wall.
    A floor or ceiling click measures from the nearest wall, starting under the cursor */
