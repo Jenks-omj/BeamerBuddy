@@ -13004,6 +13004,21 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     });
     return Object.entries(groups).map(([g, items]) => ({ group: g, items }));
   }
+  function zoomSlider(p, id) {
+    const zr = el("input");
+    zr.type = "range";
+    zr.min = 0;
+    zr.max = 1;
+    zr.step = 1e-3;
+    zr.id = id;
+    zr._read = () => p.zoom;
+    zr.value = p.zoom;
+    zr.addEventListener("input", () => {
+      p.zoom = +zr.value;
+      changed("obj");
+    });
+    return zr;
+  }
   function renderProj() {
     const s = sec("Projectors", [
       btn("+ Add projector", () => {
@@ -13192,17 +13207,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       );
       g.append(sv);
     }
-    const zr = el("input");
-    zr.type = "range";
-    zr.min = 0;
-    zr.max = 1;
-    zr.step = 1e-3;
-    zr.id = "f-" + p.id + "-zoom";
-    zr.value = p.zoom;
-    zr.addEventListener("input", () => {
-      p.zoom = +zr.value;
-      changed();
-    });
+    const zr = zoomSlider(p, "f-" + p.id + "-zoom");
     g.append(fld("Zoom (throw ratio)", zr, { wide: true, ro: "tr" }));
     e.append(g);
     if (lens.note) e.append(el("p", "note", esc(lens.note)));
@@ -14116,6 +14121,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dirty.color = false;
       paint();
     }
+    refreshBound();
     updatePOV();
     if (controls.enabled) controls.update();
     trackCamera(now);
@@ -16118,7 +16124,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     i.id = id || "f-" + (obj.id || "g") + "-" + key;
     const toV = (v) => kind === "len" ? +toD(v).toFixed(3) : v;
     const fromV = (v) => kind === "len" ? fromD(v) : v;
-    i.value = toV(obj[key]);
+    i._read = () => toV(obj[key]);
+    i.value = i._read();
     i.step = step != null ? step : kind === "len" ? S.units === "ft" ? 0.5 : 0.1 : 1;
     if (min != null) i.min = kind === "len" ? toD(min) : min;
     if (max != null) i.max = kind === "len" ? toD(max) : max;
@@ -16135,10 +16142,17 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       changed(on);
     });
     i.addEventListener("change", () => {
-      i.value = toV(obj[key]);
+      i.value = i._read();
     });
     scrubbable(i);
     return i;
+  }
+  function refreshBound(root = document) {
+    for (const f of root.querySelectorAll("input,select")) {
+      if (!f._read || f === document.activeElement || f._scrubbing) continue;
+      const v = String(f._read());
+      if (f.value !== v) f.value = v;
+    }
   }
   var SCRUB_HINT = "Drag up or down to change · Shift: faster · Alt: finer";
   var SPIN_W = 18;
@@ -16151,6 +16165,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       if (!s) return;
       const was = s;
       s = null;
+      i._scrubbing = false;
       removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerlockchange", onLock);
       document.removeEventListener("pointermove", onGone, true);
@@ -16194,6 +16209,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       const start = parseFloat(i.value);
       if (!isFinite(start)) return;
       e.preventDefault();
+      i._scrubbing = true;
       s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false, lockReq: false, mod: modOf(e) };
       try {
         i.setPointerCapture(e.pointerId);
@@ -16267,6 +16283,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         s.append(op);
       }
     }
+    s._read = () => obj[key];
     s.value = obj[key];
     s.addEventListener("change", () => {
       const v = s.value;

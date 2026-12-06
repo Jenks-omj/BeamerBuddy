@@ -65,7 +65,8 @@ export function num(obj, key, { kind = 'len', step, min, max, id, on = 'obj', af
   i.id = id || 'f-' + (obj.id || 'g') + '-' + key;
   const toV = (v) => (kind === 'len' ? +toD(v).toFixed(3) : v);
   const fromV = (v) => (kind === 'len' ? fromD(v) : v);
-  i.value = toV(obj[key]);
+  i._read = () => toV(obj[key]);
+  i.value = i._read();
   i.step = step != null ? step : kind === 'len' ? (S.units === 'ft' ? 0.5 : 0.1) : 1;
   if (min != null) i.min = kind === 'len' ? toD(min) : min;
   if (max != null) i.max = kind === 'len' ? toD(max) : max;
@@ -82,10 +83,19 @@ export function num(obj, key, { kind = 'len', step, min, max, id, on = 'obj', af
     changed(on);
   });
   i.addEventListener('change', () => {
-    i.value = toV(obj[key]);
+    i.value = i._read();
   }); /* show the clamped value once editing ends */
   scrubbable(i);
   return i;
+}
+/* keep bound fields (the side panel's and the in-view card's copies) showing the plan's current values. Skips the field
+   being typed in and one being dragged to change; only writes when the value differs */
+export function refreshBound(root = document) {
+  for (const f of root.querySelectorAll('input,select')) {
+    if (!f._read || f === document.activeElement || f._scrubbing) continue;
+    const v = String(f._read());
+    if (f.value !== v) f.value = v;
+  }
 }
 const SCRUB_HINT = 'Drag up or down to change · Shift: faster · Alt: finer';
 /* the spinner arrows at the field's right edge keep their own clicks */
@@ -102,6 +112,7 @@ function scrubbable(i) {
     if (!s) return;
     const was = s;
     s = null;
+    i._scrubbing = false;
     removeEventListener('keydown', onKey, true);
     document.removeEventListener('pointerlockchange', onLock);
     document.removeEventListener('pointermove', onGone, true);
@@ -148,6 +159,7 @@ function scrubbable(i) {
     const start = parseFloat(i.value);
     if (!isFinite(start)) return;
     e.preventDefault();
+    i._scrubbing = true;
     s = { id: e.pointerId, start, dy: 0, y: e.clientY, moved: false, locked: false, lockReq: false, mod: modOf(e) };
     try {
       i.setPointerCapture(e.pointerId);
@@ -226,6 +238,7 @@ export function sel(obj, key, options, { id, on = 'obj', after } = {}) {
       s.append(op);
     }
   }
+  s._read = () => obj[key];
   s.value = obj[key];
   s.addEventListener('change', () => {
     const v = s.value;

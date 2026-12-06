@@ -47,6 +47,22 @@ export function modelOptions() {
   });
   return Object.entries(groups).map(([g, items]) => ({ group: g, items }));
 }
+/* the zoom slider, shared by the side panel and the in-view card */
+export function zoomSlider(p, id) {
+  const zr = el('input');
+  zr.type = 'range';
+  zr.min = 0;
+  zr.max = 1;
+  zr.step = 0.001;
+  zr.id = id;
+  zr._read = () => p.zoom;
+  zr.value = p.zoom;
+  zr.addEventListener('input', () => {
+    p.zoom = +zr.value;
+    changed('obj');
+  });
+  return zr;
+}
 export function renderProj() {
   const s = sec('Projectors', [
     btn('+ Add projector', () => {
@@ -236,17 +252,7 @@ export function renderProj() {
     );
     g.append(sv);
   }
-  const zr = el('input');
-  zr.type = 'range';
-  zr.min = 0;
-  zr.max = 1;
-  zr.step = 0.001;
-  zr.id = 'f-' + p.id + '-zoom';
-  zr.value = p.zoom;
-  zr.addEventListener('input', () => {
-    p.zoom = +zr.value;
-    changed();
-  });
+  const zr = zoomSlider(p, 'f-' + p.id + '-zoom');
   g.append(fld('Zoom (throw ratio)', zr, { wide: true, ro: 'tr' }));
   e.append(g);
   if (lens.note) e.append(el('p', 'note', esc(lens.note)));
