@@ -571,6 +571,69 @@ main {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* the height arrow: a 28 px target holding an up-and-down arrow, with a live reading beside it while it is held */
+.hhandle {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+  pointer-events: auto;
+}
+.hhandle[hidden] {
+  display: none;
+}
+.hglyph {
+  position: absolute;
+  inset: 2px 6px;
+  filter: drop-shadow(0 0 1px #000);
+}
+.hglyph::before,
+.hglyph::after {
+  content: '';
+  position: absolute;
+  clip-path: polygon(50% 0, 100% 28%, 68% 28%, 68% 72%, 100% 72%, 50% 100%, 0 72%, 32% 72%, 32% 28%, 0 28%);
+}
+.hglyph::before {
+  inset: 0;
+  background: #fff;
+}
+.hglyph::after {
+  inset: 3px;
+  background: var(--accent);
+}
+.hhandle:hover,
+.hhandle.on {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.hhandle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hlabel {
+  position: absolute;
+  left: 34px;
+  top: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  font:
+    600 12px/18px system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--raise);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.hlabel[hidden] {
+  display: none;
+}
 /* the settings card beside the selected object in the 3D view (src/ui/card.js) */
 #card {
   position: absolute;

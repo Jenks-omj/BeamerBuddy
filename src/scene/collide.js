@@ -23,7 +23,8 @@ function planBox() {
   const { W, L } = siteDims();
   return { x0: 0, x1: W, y0: -HUGE, y1: HUGE, z0: 0, z1: L };
 }
-function ceilH() {
+/* the ceiling's height in metres: Infinity outdoors and in a model */
+export function ceilAt() {
   if (S.mode === 'theatre') return thG().H;
   if (S.mode === 'indoor') return S.room.H;
   return Infinity;
@@ -110,7 +111,7 @@ export function wallWarning(obj, kind) {
     const L = lensPos(obj);
     if (outside(L)) return `${n} is outside the room.` + HINT;
     if (L.y < baseAt(L.x, L.z, obj.lvl) - 1e-3) return `${n}'s lens is below the floor.` + HINT;
-    if (L.y > ceilH() + 1e-3) return `${n}'s lens is above the ceiling.` + HINT;
+    if (L.y > ceilAt() + 1e-3) return `${n}'s lens is above the ceiling.` + HINT;
     if (insideMesh(L)) return `${n} is inside a wall or behind one.` + HINT;
     return null;
   }

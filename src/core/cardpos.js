@@ -1,10 +1,10 @@
 // Where the in-view card sits: beside the selected object's box on screen, never over it. It tries the right of the
 // box, then the left, then below, then above, and takes the first that fits in the view; if none does, the right-hand
-// spot held inside the view. A side whose card would cover the avoid point (the aim dot, say) counts as not fitting.
+// spot held inside the view. A side whose card would cover an avoid point (the aim dot, say) counts as not fitting.
 // Plain pixels, top-left origin.
 
 /* box: the object's on-screen box { x0, y0, x1, y1 }; w, h: the card's size; W, H: the view's size. avoid: a point
-   { x, y, r } the card must stay clear of (r, its radius, defaults to 0), or null. Returns whole-pixel { x, y } for the
+   { x, y, r } the card must stay clear of (r, its radius, defaults to 0), a list of them, or null. Returns whole-pixel { x, y } for the
    card's top-left corner */
 export function cardPos(box, w, h, W, H, { gap = 16, margin = 8, avoid = null } = {}) {
   const cx = (box.x0 + box.x1) / 2,
@@ -43,6 +43,7 @@ export function boxOf(pts) {
 
 const overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;
 const covers = (p, w, h, a) => {
+  if (Array.isArray(a)) return a.some((x) => covers(p, w, h, x));
   if (!a) return false;
   const r = a.r || 0;
   return overlaps(p, w, h, { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r });

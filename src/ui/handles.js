@@ -1,13 +1,15 @@
 // Handles over the 3D view. The aim dot sits where the selected projector's picture centre lands; drag it and the
 // projector turns and tilts so the centre follows the pointer. The projector itself never moves. Escape mid-drag puts
 // it back as it was. Everything the dot does can also be typed in the card's Turn and Tilt fields.
-import { aimAngles } from '../core/aim.js';
+import { aimAngles, heightOnVertical } from '../core/aim.js';
 import { castRay, rayBegin, rayEnd } from '../scene/beams.js';
 import { PJ, prep } from '../scene/compute.js';
-import { lensPos } from '../scene/geometry.js';
+import { ceilAt } from '../scene/collide.js';
+import { baseAt, lensPos } from '../scene/geometry.js';
 import { controls, view } from '../scene/three.js';
 import { S, camera, setDraft, surfaces } from '../state/live.js';
 import { camMode, ray, setMouse } from './camera.js';
+import { fmtLen } from '../state/bound.js';
 import { $, el, toast } from './dom.js';
 import { guideTool } from './guides.js';
 import { dirty } from './loop.js';
@@ -22,10 +24,18 @@ const MISS = 10;
 const DOT_R = 14;
 const LABEL = "Aim: drag where the picture's centre should land";
 const FAR = "Can't aim that far with this lens shift";
-/* the held aim dot: { p, id, yaw, pitch, target, hint, pt, key, far, moved }, or null */
+const HLABEL = 'Height: drag up or down';
+/* metres above the lens to put the height arrow, and the least gap left under the ceiling */
+const ARROW_UP = 0.6,
+  CEIL_GAP = 0.1;
+/* the held handle: { kind: 'aim' | 'height', p, id, ... }, or null. The aim dot also keeps yaw, pitch, target, hint, pt,
+   key, far, moved; the height arrow keeps h, grab, moved */
 export let handleDrag = null;
 let dot,
+  arrow,
+  tag,
   xy = null,
+  axy = null,
   cache = {};
 /* per projector id, how far along the beam a ring dropped in the sky was, so it stays where it was let go (view only,
    never saved) */
@@ -39,10 +49,19 @@ export function initHandles() {
   dot.setAttribute('aria-label', LABEL);
   dot.title = LABEL;
   layer.append(dot);
-  dot.addEventListener('pointerdown', grab);
-  dot.addEventListener('pointermove', move);
-  dot.addEventListener('pointerup', () => release(false));
-  dot.addEventListener('pointercancel', () => release(true));
+  wire(dot, grab, move);
+  arrow = el('button', 'hhandle');
+  arrow.type = 'button';
+  arrow.hidden = true;
+  arrow.setAttribute('aria-label', HLABEL);
+  arrow.title = HLABEL;
+  arrow.append(el('span', 'hglyph'));
+  tag = el('span', 'hlabel');
+  tag.setAttribute('aria-hidden', 'true');
+  tag.hidden = true;
+  arrow.append(tag);
+  layer.append(arrow);
+  wire(arrow, grabHeight, moveHeight);
   /* capture: Escape mid-drag is ours alone, before the card or a tool can take it */
   window.addEventListener(
     'keydown',
@@ -54,6 +73,23 @@ export function initHandles() {
     },
     true,
   );
+}
+/* a handle button's press, move, release and cancel events */
+function wire(btn, down, move) {
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointermove', move);
+  btn.addEventListener('pointerup', () => release(false));
+  btn.addEventListener('pointercancel', () => release(true));
+}
+/* the part of a press every handle shares: the 3D view's own pick, orbit and deselect never see it, the pointer is
+   held, and the camera stays still until let go */
+function hold(btn, e, state) {
+  e.preventDefault();
+  e.stopPropagation();
+  btn.setPointerCapture(e.pointerId);
+  handleDrag = { id: e.pointerId, ...state };
+  controls.enabled = false;
+  btn.classList.add('on');
 }
 /* the selected projector, when its aim dot should show: Orbit or Top view, and no floor tool in use */
 function shown() {
@@ -79,10 +115,15 @@ function centre(p) {
 export function aimDotXY() {
   return xy;
 }
+/* the height arrow's centre in view pixels, { x, y, r }, or null when it is hidden */
+export function arrowXY() {
+  return axy;
+}
 /* each frame: put the dot on the picture centre, in whole pixels, writing the style only when it changes */
 export function placeHandles() {
   if (!dot) return;
   const p = shown();
+  placeArrow(p);
   const c = p && centre(p);
   let at = null;
   if (c) {
@@ -107,17 +148,39 @@ export function placeHandles() {
     dot._y = at.y;
   }
 }
+/* the height arrow sits 0.6 m above the lens, in Orbit view only (in Top view up and down point at the camera) */
+function placeArrow(p) {
+  let at = null;
+  if (p && camMode === 'orbit') {
+    const v = lensPos(p)
+      .setY(lensPos(p).y + ARROW_UP)
+      .project(camera);
+    if (v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) {
+      const r = view.getBoundingClientRect();
+      at = { x: Math.round(((v.x + 1) / 2) * r.width), y: Math.round(((1 - v.y) / 2) * r.height) };
+    }
+  }
+  /* a held arrow stays put while it is off the view, so the drag is never dropped */
+  if (!at && handleDrag && handleDrag.kind === 'height') return;
+  axy = at && { ...at, r: DOT_R };
+  if (arrow.hidden !== !at) arrow.hidden = !at;
+  if (!at) return;
+  if (arrow._x !== at.x) {
+    arrow.style.left = at.x + 'px';
+    arrow._x = at.x;
+  }
+  if (arrow._y !== at.y) {
+    arrow.style.top = at.y + 'px';
+    arrow._y = at.y;
+  }
+}
 function grab(e) {
   if (e.button !== 0 || !e.isPrimary || handleDrag) return;
   const p = shown();
   if (!p) return;
-  /* the 3D view's own pick, orbit and deselect never see this press */
-  e.preventDefault();
-  e.stopPropagation();
-  dot.setPointerCapture(e.pointerId);
-  handleDrag = {
+  hold(dot, e, {
+    kind: 'aim',
     p,
-    id: e.pointerId,
     yaw: p.yaw,
     pitch: p.pitch,
     target: p.target,
@@ -127,9 +190,39 @@ function grab(e) {
     far: false,
     moved: false,
     missAt: missAt.get(p.id),
-  };
-  controls.enabled = false;
-  dot.classList.add('on');
+  });
+}
+/* the lens height the pointer's ray reads off the vertical line through the projector, or null when it can't */
+function readHeight(p) {
+  return heightOnVertical(ray.ray.origin, ray.ray.direction, p.x, p.z);
+}
+function grabHeight(e) {
+  if (e.button !== 0 || !e.isPrimary || handleDrag) return;
+  const p = shown();
+  if (!p || camMode !== 'orbit') return;
+  setMouse(e);
+  const y0 = readHeight(p);
+  hold(arrow, e, { kind: 'height', p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
+  tag.textContent = fmtLen(p.h);
+  tag.hidden = false;
+}
+function moveHeight(e) {
+  const h = handleDrag;
+  if (!h || h.kind !== 'height' || e.pointerId !== h.id) return;
+  setMouse(e);
+  const y = readHeight(h.p);
+  if (y == null) return;
+  const base = baseAt(h.p.x, h.p.z, h.p.lvl),
+    top = ceilAt(),
+    hi = Number.isFinite(top) ? Math.max(0, top - base - CEIL_GAP) : Infinity;
+  const nh = Math.round(Math.min(Math.max(y + h.grab - base, 0), hi) * 1000) / 1000;
+  tag.textContent = fmtLen(nh);
+  if (nh === h.p.h) return;
+  h.p.h = nh;
+  h.moved = true;
+  setDraft(true);
+  dirty.objs = true;
+  dirty.compute = true;
 }
 /* turn and tilt p so its picture centre lands on the world point pt; true when it can */
 function aimAt(p, pt) {
@@ -156,7 +249,7 @@ function missPoint({ origin, direction }, L) {
 }
 function move(e) {
   const h = handleDrag;
-  if (!h || e.pointerId !== h.id) return;
+  if (!h || h.kind !== 'aim' || e.pointerId !== h.id) return;
   setMouse(e);
   /* the surfaces facing the camera, as the measure and guide tools see them */
   const hit = castRay(
@@ -183,10 +276,25 @@ function release(cancel) {
   const h = handleDrag;
   if (!h) return;
   handleDrag = null;
-  if (dot.hasPointerCapture(h.id)) dot.releasePointerCapture(h.id);
-  dot.classList.remove('on');
+  const btn = h.kind === 'height' ? arrow : dot;
+  if (btn.hasPointerCapture(h.id)) btn.releasePointerCapture(h.id);
+  btn.classList.remove('on');
   controls.enabled = camMode === 'orbit' || camMode === 'top';
   setDraft(false);
+  if (h.kind === 'height') {
+    tag.hidden = true;
+    const p = h.p;
+    if (cancel || !h.moved) {
+      p.h = h.h;
+      dirty.objs = true;
+      dirty.compute = true;
+      return;
+    }
+    if (p.autoMount) applyAutoMount(p);
+    changed('obj');
+    render();
+    return;
+  }
   if (h.far) $('#hint').textContent = h.hint;
   const p = h.p;
   if (cancel || !h.moved) {

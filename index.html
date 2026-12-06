@@ -584,6 +584,69 @@ main {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* the height arrow: a 28 px target holding an up-and-down arrow, with a live reading beside it while it is held */
+.hhandle {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+  pointer-events: auto;
+}
+.hhandle[hidden] {
+  display: none;
+}
+.hglyph {
+  position: absolute;
+  inset: 2px 6px;
+  filter: drop-shadow(0 0 1px #000);
+}
+.hglyph::before,
+.hglyph::after {
+  content: '';
+  position: absolute;
+  clip-path: polygon(50% 0, 100% 28%, 68% 28%, 68% 72%, 100% 72%, 50% 100%, 0 72%, 32% 72%, 32% 28%, 0 28%);
+}
+.hglyph::before {
+  inset: 0;
+  background: #fff;
+}
+.hglyph::after {
+  inset: 3px;
+  background: var(--accent);
+}
+.hhandle:hover,
+.hhandle.on {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.hhandle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hlabel {
+  position: absolute;
+  left: 34px;
+  top: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  font:
+    600 12px/18px system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--raise);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.hlabel[hidden] {
+  display: none;
+}
 /* the settings card beside the selected object in the 3D view (src/ui/card.js) */
 #card {
   position: absolute;
@@ -9067,6 +9130,7 @@ textarea.notes {
   }
   var overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;
   var covers = (p, w, h, a) => {
+    if (Array.isArray(a)) return a.some((x) => covers(p, w, h, x));
     if (!a) return false;
     const r = a.r || 0;
     return overlaps(p, w, h, { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r });
@@ -9135,7 +9199,7 @@ textarea.notes {
     const { W, L } = siteDims();
     return { x0: 0, x1: W, y0: -HUGE, y1: HUGE, z0: 0, z1: L };
   }
-  function ceilH() {
+  function ceilAt() {
     if (S.mode === "theatre") return thG().H;
     if (S.mode === "indoor") return S.room.H;
     return Infinity;
@@ -9199,7 +9263,7 @@ textarea.notes {
       const L = lensPos(obj);
       if (outside(L)) return `${n} is outside the room.` + HINT;
       if (L.y < baseAt(L.x, L.z, obj.lvl) - 1e-3) return `${n}'s lens is below the floor.` + HINT;
-      if (L.y > ceilH() + 1e-3) return `${n}'s lens is above the ceiling.` + HINT;
+      if (L.y > ceilAt() + 1e-3) return `${n}'s lens is above the ceiling.` + HINT;
       if (insideMesh(L)) return `${n} is inside a wall or behind one.` + HINT;
       return null;
     }
@@ -9770,6 +9834,15 @@ textarea.notes {
     yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
     if (yaw === -180) yaw = 180;
     return { yaw: r2(yaw), pitch: r2(P), reached };
+  }
+  function heightOnVertical(o, dir, px, pz) {
+    const len = Math.hypot(dir.x, dir.y, dir.z);
+    if (!len) return null;
+    const hx = Math.hypot(dir.x, dir.z) / len;
+    if (hx < Math.sin(D2R2)) return null;
+    const t = ((px - o.x) * dir.x + (pz - o.z) * dir.z) / (dir.x * dir.x + dir.z * dir.z);
+    if (t < 0) return null;
+    return o.y + t * dir.y;
   }
 
   // src/core/suggest.js
@@ -14318,9 +14391,15 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   var DOT_R = 14;
   var LABEL = "Aim: drag where the picture's centre should land";
   var FAR = "Can't aim that far with this lens shift";
+  var HLABEL = "Height: drag up or down";
+  var ARROW_UP = 0.6;
+  var CEIL_GAP = 0.1;
   var handleDrag = null;
   var dot;
+  var arrow;
+  var tag;
   var xy = null;
+  var axy = null;
   var cache = {};
   var missAt = /* @__PURE__ */ new Map();
   function initHandles() {
@@ -14331,10 +14410,19 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     dot.setAttribute("aria-label", LABEL);
     dot.title = LABEL;
     layer.append(dot);
-    dot.addEventListener("pointerdown", grab);
-    dot.addEventListener("pointermove", move);
-    dot.addEventListener("pointerup", () => release(false));
-    dot.addEventListener("pointercancel", () => release(true));
+    wire(dot, grab, move);
+    arrow = el("button", "hhandle");
+    arrow.type = "button";
+    arrow.hidden = true;
+    arrow.setAttribute("aria-label", HLABEL);
+    arrow.title = HLABEL;
+    arrow.append(el("span", "hglyph"));
+    tag = el("span", "hlabel");
+    tag.setAttribute("aria-hidden", "true");
+    tag.hidden = true;
+    arrow.append(tag);
+    layer.append(arrow);
+    wire(arrow, grabHeight, moveHeight);
     window.addEventListener(
       "keydown",
       (e) => {
@@ -14345,6 +14433,20 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       },
       true
     );
+  }
+  function wire(btn2, down, move2) {
+    btn2.addEventListener("pointerdown", down);
+    btn2.addEventListener("pointermove", move2);
+    btn2.addEventListener("pointerup", () => release(false));
+    btn2.addEventListener("pointercancel", () => release(true));
+  }
+  function hold(btn2, e, state) {
+    e.preventDefault();
+    e.stopPropagation();
+    btn2.setPointerCapture(e.pointerId);
+    handleDrag = { id: e.pointerId, ...state };
+    controls.enabled = false;
+    btn2.classList.add("on");
   }
   function shown() {
     if (!S.sel || S.sel.kind !== "proj") return null;
@@ -14367,9 +14469,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function aimDotXY() {
     return xy;
   }
+  function arrowXY() {
+    return axy;
+  }
   function placeHandles() {
     if (!dot) return;
     const p = shown();
+    placeArrow(p);
     const c = p && centre(p);
     let at = null;
     if (c) {
@@ -14393,16 +14499,35 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dot._y = at.y;
     }
   }
+  function placeArrow(p) {
+    let at = null;
+    if (p && camMode === "orbit") {
+      const v = lensPos(p).setY(lensPos(p).y + ARROW_UP).project(camera);
+      if (v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) {
+        const r = view.getBoundingClientRect();
+        at = { x: Math.round((v.x + 1) / 2 * r.width), y: Math.round((1 - v.y) / 2 * r.height) };
+      }
+    }
+    if (!at && handleDrag && handleDrag.kind === "height") return;
+    axy = at && { ...at, r: DOT_R };
+    if (arrow.hidden !== !at) arrow.hidden = !at;
+    if (!at) return;
+    if (arrow._x !== at.x) {
+      arrow.style.left = at.x + "px";
+      arrow._x = at.x;
+    }
+    if (arrow._y !== at.y) {
+      arrow.style.top = at.y + "px";
+      arrow._y = at.y;
+    }
+  }
   function grab(e) {
     if (e.button !== 0 || !e.isPrimary || handleDrag) return;
     const p = shown();
     if (!p) return;
-    e.preventDefault();
-    e.stopPropagation();
-    dot.setPointerCapture(e.pointerId);
-    handleDrag = {
+    hold(dot, e, {
+      kind: "aim",
       p,
-      id: e.pointerId,
       yaw: p.yaw,
       pitch: p.pitch,
       target: p.target,
@@ -14412,9 +14537,36 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       far: false,
       moved: false,
       missAt: missAt.get(p.id)
-    };
-    controls.enabled = false;
-    dot.classList.add("on");
+    });
+  }
+  function readHeight(p) {
+    return heightOnVertical(ray.ray.origin, ray.ray.direction, p.x, p.z);
+  }
+  function grabHeight(e) {
+    if (e.button !== 0 || !e.isPrimary || handleDrag) return;
+    const p = shown();
+    if (!p || camMode !== "orbit") return;
+    setMouse(e);
+    const y0 = readHeight(p);
+    hold(arrow, e, { kind: "height", p, h: p.h, grab: y0 == null ? 0 : lensPos(p).y - y0, moved: false });
+    tag.textContent = fmtLen(p.h);
+    tag.hidden = false;
+  }
+  function moveHeight(e) {
+    const h = handleDrag;
+    if (!h || h.kind !== "height" || e.pointerId !== h.id) return;
+    setMouse(e);
+    const y = readHeight(h.p);
+    if (y == null) return;
+    const base = baseAt(h.p.x, h.p.z, h.p.lvl), top = ceilAt(), hi = Number.isFinite(top) ? Math.max(0, top - base - CEIL_GAP) : Infinity;
+    const nh = Math.round(Math.min(Math.max(y + h.grab - base, 0), hi) * 1e3) / 1e3;
+    tag.textContent = fmtLen(nh);
+    if (nh === h.p.h) return;
+    h.p.h = nh;
+    h.moved = true;
+    setDraft(true);
+    dirty.objs = true;
+    dirty.compute = true;
   }
   function aimAt2(p, pt) {
     const q = prep()[S.projectors.indexOf(p)];
@@ -14435,7 +14587,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   }
   function move(e) {
     const h = handleDrag;
-    if (!h || e.pointerId !== h.id) return;
+    if (!h || h.kind !== "aim" || e.pointerId !== h.id) return;
     setMouse(e);
     const hit = castRay(
       ray.ray.origin,
@@ -14460,10 +14612,25 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const h = handleDrag;
     if (!h) return;
     handleDrag = null;
-    if (dot.hasPointerCapture(h.id)) dot.releasePointerCapture(h.id);
-    dot.classList.remove("on");
+    const btn2 = h.kind === "height" ? arrow : dot;
+    if (btn2.hasPointerCapture(h.id)) btn2.releasePointerCapture(h.id);
+    btn2.classList.remove("on");
     controls.enabled = camMode === "orbit" || camMode === "top";
     setDraft(false);
+    if (h.kind === "height") {
+      tag.hidden = true;
+      const p2 = h.p;
+      if (cancel || !h.moved) {
+        p2.h = h.h;
+        dirty.objs = true;
+        dirty.compute = true;
+        return;
+      }
+      if (p2.autoMount) applyAutoMount(p2);
+      changed("obj");
+      render();
+      return;
+    }
     if (h.far) $("#hint").textContent = h.hint;
     const p = h.p;
     if (cancel || !h.moved) {
@@ -14890,23 +15057,23 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     render();
     toast(`Deleted ${g.name}`);
   }
-  function renameGuide(tag, g) {
-    const nm = tag.querySelector(".gname");
-    if (!nm || tag._edit) return;
-    tag._edit = true;
+  function renameGuide(tag2, g) {
+    const nm = tag2.querySelector(".gname");
+    if (!nm || tag2._edit) return;
+    tag2._edit = true;
     const inp = el("input", "edin");
     inp.type = "text";
     inp.value = g.name;
     inp.size = Math.max(8, g.name.length + 2);
     inp.setAttribute("aria-label", "Guide name");
     nm.replaceWith(inp);
-    tag._bw = 0;
+    tag2._bw = 0;
     inp.focus();
     inp.select();
     const done = (ok) => {
-      if (!tag._edit) return;
-      tag._edit = false;
-      tag._h = "";
+      if (!tag2._edit) return;
+      tag2._edit = false;
+      tag2._h = "";
       const v = inp.value.trim();
       if (ok && v && v !== g.name) {
         g.name = v;
@@ -15516,8 +15683,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       if (!b) return;
       e.stopPropagation();
       e.preventDefault();
-      const tag = b.closest(".tag"), dim = distLast[+tag.dataset.id.split(":").pop()];
-      if (dim && dim.e) editDim(tag, b, dim, b.dataset.p);
+      const tag2 = b.closest(".tag"), dim = distLast[+tag2.dataset.id.split(":").pop()];
+      if (dim && dim.e) editDim(tag2, b, dim, b.dataset.p);
     });
     distLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
@@ -15739,9 +15906,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     changed(kind === "scr" || kind === "rsr" ? "surf" : "obj");
     render();
   }
-  function editDim(tag, b, dim, part) {
-    if (tag._edit) return;
-    tag._edit = true;
+  function editDim(tag2, b, dim, part) {
+    if (tag2._edit) return;
+    tag2._edit = true;
     const cur = part === "lat" ? Math.abs(dim.e.lat) : part === "perp" ? Math.abs(dim.e.d) : dim.m;
     const inp = el("input", "edin");
     inp.type = "text";
@@ -15749,13 +15916,13 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     inp.size = Math.max(4, inp.value.length + 1);
     inp.setAttribute("aria-label", "Distance in " + S.units);
     b.replaceWith(inp);
-    tag._bw = 0;
+    tag2._bw = 0;
     inp.focus();
     inp.select();
     const done = (ok) => {
-      if (!tag._edit) return;
-      tag._edit = false;
-      tag._h = "";
+      if (!tag2._edit) return;
+      tag2._edit = false;
+      tag2._h = "";
       if (!ok) return;
       const v = parseLen(inp.value);
       if (v == null || v < 0) {
@@ -16332,7 +16499,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       card._h = card.offsetHeight;
     }
     const b = cardBox(t, r.width, r.height);
-    const p = b ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: aimDotXY() }) : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
+    const p = b ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: [aimDotXY(), arrowXY()] }) : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
     if (!p) return;
     last = p;
     if (card._x !== p.x) {

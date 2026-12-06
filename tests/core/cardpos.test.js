@@ -71,3 +71,8 @@ test('boxOf spans the points', () =>
     ]),
     box(-2, 4, 5, 12),
   ));
+test('a list of points to avoid: any one on the right flips the card; nulls are skipped', () => {
+  const b = box(400, 200, 500, 300);
+  assert.deepEqual(cardPos(b, w, h, W, H, { avoid: [null, { x: 600, y: 250 }] }), { x: 184, y: 200 });
+  assert.deepEqual(cardPos(b, w, h, W, H, { avoid: [null, null] }), cardPos(b, w, h, W, H));
+});
