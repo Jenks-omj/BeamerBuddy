@@ -59,7 +59,7 @@ export function zoomSlider(p, id) {
   zr.value = p.zoom;
   zr.addEventListener('input', () => {
     p.zoom = +zr.value;
-    changed('obj');
+    changed();
   });
   return zr;
 }
@@ -68,7 +68,9 @@ export function targetOptions() {
   return [['auto', 'Whatever the beam hits'], ...S.screens.map((s) => [s.id, s.name])];
 }
 /* the lens shift V and H fields with the limits the published range gives for this body and lens (±150 / ±100 where
-   unknown); going past a limit flashes the alert. ids lets the card give its own fields ids of their own */
+   unknown); going past a limit flashes the alert. ids lets the card give its own fields ids of their own. Also the
+   fields' labels, and hasH: whether H can be used (a lens with no H shift has it greyed out in the panel and left
+   out of the card), so the panel and card always say the same */
 export function shiftFields(p, m, lens, ids = {}) {
   const ss = shiftSpec(m, lens),
     vr = ss ? ss.v : [-150, 150],
@@ -90,7 +92,16 @@ export function shiftFields(p, m, lens, ids = {}) {
     });
     return i;
   };
-  return { ss, vr, hr, shV: field('shiftV', 'v', vr, ids.v), shH: field('shiftH', 'h', hr, ids.h) };
+  const shV = field('shiftV', 'v', vr, ids.v),
+    shH = field('shiftH', 'h', hr, ids.h);
+  if (ss) {
+    shV.disabled = !!ss.fixed;
+    shH.disabled = !ss.h;
+  }
+  const vLabel =
+    'Lens shift V %' + (ss ? (ss.fixed ? ' (fixed)' : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`) : '');
+  const hLabel = 'Lens shift H %' + (ss ? (ss.h ? ` (${hRange(ss).replace(/%/g, '')})` : ' (none)') : '');
+  return { ss, shV, shH, vLabel, hLabel, hasH: !ss || !!ss.h };
 }
 export function renderProj() {
   const s = sec('Projectors', [
@@ -366,15 +377,10 @@ export function renderProj() {
     fld('Roll °', roll),
   );
   /* shift is limited to the published range for this body and lens where we know it; trying to go past it flashes the alert */
-  const { ss, vr, shV, shH } = shiftFields(p, m, lens);
-  if (ss) {
-    shV.disabled = !!ss.fixed;
-    shH.disabled = !ss.h;
-  }
-  const rng = ss ? (ss.fixed ? ' (fixed)' : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`) : '';
+  const { ss, shV, shH, vLabel, hLabel } = shiftFields(p, m, lens);
   g2.append(
-    fld('Lens shift V %' + rng, shV),
-    fld('Lens shift H %' + (ss ? (ss.h ? ` (${hRange(ss).replace(/%/g, '')})` : ' (none)') : ''), shH),
+    fld(vLabel, shV),
+    fld(hLabel, shH),
     fld('Light output %', num(p, 'out', { kind: 'n', step: 1, min: 1, max: 100 })),
   );
   pos.append(g2);

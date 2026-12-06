@@ -149,7 +149,8 @@ export function loop() {
     renderer.render(scene, camera);
     updateLabels();
   }
-  /* every frame, so the card keeps up with the camera even while fast orbit hides the labels */
-  placeCard();
+  /* every frame, so the card keeps up with the camera even while fast orbit hides the labels. The handles first: the
+     card keeps clear of where they are this frame, not the last */
   placeHandles();
+  placeCard();
 }

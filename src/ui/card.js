@@ -1,26 +1,60 @@
-// The card over the 3D view: the everyday settings of the selected screen (and, later, projector) right beside it.
+// The card over the 3D view: the everyday settings of the selected projector or screen, right beside it.
 // Its fields are the panel's own num/sel builders with ids of their own (c-…), so refreshBound keeps both in step.
-import { boxOf, cardPos, clampCard } from '../core/cardpos.js';
+import { boxOf, cardPos, clampCard, cornerPos, dockInset, dockTop } from '../core/cardpos.js';
 import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
 import { camMode, povId } from './camera.js';
-import { aimDotXY, arrowXY } from './handles.js';
+import { aimDotXY, arrowXY, handleDrag } from './handles.js';
 import { shiftFields, fitProj, targetOptions, zoomSlider } from './panels/projectors.js';
 import { lensOf, modelOf } from '../state/bound.js';
 import { $, el } from './dom.js';
 import { helpFor, screenVerdict } from './help.js';
 import { btn, fld, num, refreshBound, sel, select, setTab } from './panel.js';
-/* the view is narrower than this: the card docks along its bottom instead of floating beside the object */
+/* the view is narrower than this: the card docks along its top or bottom instead of floating beside the object */
 const DOCK_W = 640;
+/* docked, the card's least height (its header and a row of fields) however short the view is */
+const DOCK_MIN_H = 120;
+/* the view's controls the card must leave usable: the toolbar, the HUD chips and the legend */
+const CHROME = ['.viewbtns', '.hud', '#legend'];
 let card,
   built = '',
-  last = null;
+  last = null,
+  /* the view's size and its controls' boxes, in view pixels; measured again when any of them changes size */
+  vw = 0,
+  vh = 0,
+  chrome = [],
+  stale = true,
+  /* docked and folded down to its header (view only, never saved) */
+  folded = false,
+  /* where focus was before it came into the card, for Escape to send it back */
+  returnTo = null;
 /* runs where this section ran before, in start-up order (called from main.js) */
 export function initCard() {
   card = $('#card');
-  /* Escape returns focus to the 3D view, so the view needs to be focusable */
-  if (!renderer.domElement.hasAttribute('tabindex')) renderer.domElement.tabIndex = 0;
+  /* Escape returns focus to the 3D view when it came from nowhere else, so the view needs to be focusable */
+  const cv = renderer.domElement;
+  if (!cv.hasAttribute('tabindex')) cv.tabIndex = 0;
+  cv.setAttribute('role', 'img');
+  cv.setAttribute('aria-label', '3D view');
+  /* remember where focus came from; a move within the card (or a rebuild, which has no relatedTarget) keeps it */
+  card.addEventListener('focusin', (e) => {
+    const r = e.relatedTarget;
+    if (r && !card.contains(r)) returnTo = r;
+  });
+  /* the card's size changes with its verdict and warnings, and the view's controls with their text: measure again */
+  const ro = new ResizeObserver((es) => {
+    for (const e of es) {
+      if (e.target === card) card._w = 0;
+      else stale = true;
+    }
+  });
+  ro.observe(card);
+  ro.observe(view);
+  for (const q of CHROME) {
+    const c = $(q, view);
+    if (c) ro.observe(c);
+  }
   card.addEventListener('keydown', (e) => {
     /* an open ⓘ pop-up takes this Escape for itself */
     if (e.key !== 'Escape' || helpFor || !S.sel) return;
@@ -31,7 +65,11 @@ export function initCard() {
 }
 function close() {
   if (S.sel) select(S.sel.kind, null);
-  renderer.domElement.focus();
+  /* deselecting redraws the panel: a panel field focus came from is found again by its id */
+  let r = returnTo;
+  returnTo = null;
+  if (r && !r.isConnected && r.id) r = document.getElementById(r.id);
+  (r && r.isConnected && !card.contains(r) && r !== document.body ? r : renderer.domElement).focus();
 }
 /* the selected projector or screen the card is for, or null when it has none: nothing selected, the object is gone,
    eye-level view, or Lens view of anything but the projector being looked through */
@@ -43,40 +81,40 @@ function target() {
   const obj = (kind === 'proj' ? S.projectors : S.screens).find((o) => o.id === id);
   return obj ? { kind, obj } : null;
 }
-/* the world point the card sits next to */
-export function cardAnchor() {
-  const t = target();
-  if (!t) return null;
-  return t.kind === 'proj' ? lensPos(t.obj) : screenWorld(t.obj, 1, 0.5).p;
-}
 /* a projector's on-screen box: this square around its lens, in pixels */
 const LENS_BOX = 24;
-/* the selected object's box on screen, in view pixels: a screen's four corners, or a small square around a projector's
-   lens. Corners behind the camera are left out; null when all of them are */
-function cardBox(t, W, H) {
-  const pts = (
-    t.kind === 'proj' ? [lensPos(t.obj)] : [0, 1].flatMap((u) => [0, 1].map((v) => screenWorld(t.obj, u, v).p))
-  )
+/* a screen's box on screen, in view pixels, from its four corners. Corners behind the camera are left out; null when
+   all of them are */
+function screenBox(x, W, H) {
+  const pts = [0, 1]
+    .flatMap((u) => [0, 1].map((v) => screenWorld(x, u, v).p))
     .map((p) => p.clone().project(camera))
     .filter((v) => v.z <= 1)
     .map((v) => ({ x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H }));
-  if (!pts.length) return null;
-  const b = boxOf(pts);
-  if (t.kind === 'proj') {
-    const r = LENS_BOX / 2;
-    return { x0: b.x0 - r, y0: b.y0 - r, x1: b.x1 + r, y1: b.y1 + r };
-  }
-  return b;
+  return pts.length ? boxOf(pts) : null;
+}
+/* the selected object's box on screen, in view pixels: a screen's four corners, or a small square around a projector's
+   lens. Null when it is wholly behind the camera */
+function cardBox(t, W, H) {
+  if (t.kind === 'scr') return screenBox(t.obj, W, H);
+  const v = lensPos(t.obj).project(camera);
+  if (v.z > 1) return null;
+  const x = ((v.x + 1) / 2) * W,
+    y = ((1 - v.y) / 2) * H,
+    r = LENS_BOX / 2;
+  return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
+}
+/* a projector's target screen, as a box to keep in sight where the card can; null for "whatever the beam hits" */
+function targetBox(t, W, H) {
+  if (t.kind !== 'proj' || t.obj.target === 'auto') return null;
+  const x = S.screens.find((s) => s.id === t.obj.target);
+  return x ? screenBox(x, W, H) : null;
 }
 /* the projector card: the everyday aim and zoom settings, with the panel's own labels' wording */
 function projCard(p) {
   const m = modelOf(p),
     id = (k) => `c-${p.id}-${k}`;
-  const { ss, vr, hr, shV, shH } = shiftFields(p, m, lensOf(p), { v: id('shiftV'), h: id('shiftH') });
-  if (ss) {
-    shV.disabled = !!ss.fixed;
-    shH.disabled = !ss.h;
-  }
+  const { shV, shH, vLabel, hLabel, hasH } = shiftFields(p, m, lensOf(p), { v: id('shiftV'), h: id('shiftH') });
   const model = el('p', 'note');
   model.textContent = m ? m.name : '';
   const g = el('div', 'grid2');
@@ -85,15 +123,26 @@ function projCard(p) {
     fld('Turn (yaw) °', num(p, 'yaw', { id: id('yaw'), kind: 'n', step: 0.5, min: -360, max: 360 })),
     fld('Tilt (pitch) °', num(p, 'pitch', { id: id('pitch'), kind: 'n', step: 0.5, min: -90, max: 90 })),
     fld('Zoom (throw ratio)', zoomSlider(p, id('zoom')), { wide: true, ro: 'tr' }),
-    fld('Lens shift V %' + (ss && ss.fixed ? ' (fixed)' : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`), shV),
+    fld(vLabel, shV),
   );
-  if (ss && ss.h) g.append(fld(`Lens shift H % (${+hr[0].toFixed(1)} to ${+hr[1].toFixed(1)})`, shH));
+  /* the same label as the panel's; shown when the panel's H field is in use (a lens with no H shift leaves it out) */
+  if (hasH) g.append(fld(hLabel, shH));
   g.append(fld('Target surface', sel(p, 'target', targetOptions(p), { id: id('target') }), { wide: true }));
   const r = el('div', 'row');
+  /* ids of their own, so a button that redraws the card gets focus back */
   r.append(
-    btn('Aim at target', () => fitProj(p, 'aim')),
-    btn('Zoom to fill', () => fitProj(p, 'fill')),
-    btn('Place level for target', () => fitProj(p, 'place')),
+    idd(
+      btn('Aim at target', () => fitProj(p, 'aim')),
+      id('aim'),
+    ),
+    idd(
+      btn('Zoom to fill', () => fitProj(p, 'fill')),
+      id('fill'),
+    ),
+    idd(
+      btn('Place level for target', () => fitProj(p, 'place')),
+      id('place'),
+    ),
   );
   const more = btn(
     'More settings',
@@ -103,10 +152,15 @@ function projCard(p) {
     },
     'linkbtn',
   );
+  more.id = id('more');
   const pv = el('p', 'verdict');
   pv.dataset.ro = 'pverdict';
   return [model, g, r, more, pv];
 }
+const idd = (b, id) => {
+  b.id = id;
+  return b;
+};
 function screenCard(x) {
   const g = el('div', 'grid2');
   /* the same aspect lock as the panel: a new width keeps the aspect ratio, a new height makes it custom. The card's
@@ -138,6 +192,7 @@ function screenCard(x) {
     },
     'linkbtn',
   );
+  more.id = `c-${x.id}-more`;
   const sv = el('p', 'verdict');
   sv.dataset.ro = 'sverdict';
   sv.innerHTML = screenVerdict(x);
@@ -150,9 +205,10 @@ export function buildCard() {
   const a = document.activeElement;
   const focusId = a && card.contains(a) ? a.id : null;
   const body = t && (t.kind === 'proj' ? projCard(t.obj) : screenCard(t.obj));
-  built = t ? t.kind + ':' + t.obj.id : '';
-  /* a new card never starts from the previous object's spot */
-  last = null;
+  const key = t ? t.kind + ':' + t.obj.id : '';
+  /* a new card never starts from the previous object's spot or side; the same card redrawn keeps them */
+  if (key !== built) last = null;
+  built = key;
   card.innerHTML = '';
   card._w = 0;
   if (!body) {
@@ -164,16 +220,53 @@ export function buildCard() {
   const h = el('h3');
   h.id = 'card-title';
   h.textContent = t.obj.name;
+  const oid = t.obj.id;
+  /* docked, the card can fold down to this header row to show more of the view */
+  const fold = btn('', () => setFolded(!folded), 'btn sm ghost cardfold');
+  fold.id = `c-${oid}-fold`;
+  fold.setAttribute('aria-controls', 'card-body');
   const x = btn('×', close, 'btn sm ghost cardx');
+  x.id = `c-${oid}-close`;
   x.setAttribute('aria-label', 'Close (deselect)');
   x.title = 'Close (deselect)';
-  head.append(h, x);
-  card.append(head, ...body);
+  head.append(h, fold, x);
+  const main = el('div', 'cardbody');
+  main.id = 'card-body';
+  main.append(...body);
+  card.append(head, main);
+  setFolded(folded);
   card.setAttribute('aria-labelledby', 'card-title');
   card.hidden = false;
   if (focusId) document.getElementById(focusId)?.focus();
 }
-/* each frame: follow the anchor, dock in a narrow view, and catch selection changes made without a panel redraw
+/* fold the docked card down to its header, or open it again */
+function setFolded(on) {
+  folded = on;
+  card.classList.toggle('folded', on);
+  const b = card.querySelector('.cardfold');
+  if (!b) return;
+  b.textContent = on ? 'Show settings' : 'Hide settings';
+  b.setAttribute('aria-expanded', on ? 'false' : 'true');
+}
+/* the view's size and its controls' boxes in view pixels (hidden ones left out) */
+function measure() {
+  const r = view.getBoundingClientRect();
+  vw = r.width;
+  vh = r.height;
+  chrome = [];
+  for (const q of CHROME) {
+    const c = $(q, view);
+    const b = c && c.getBoundingClientRect();
+    if (b && b.width && b.height)
+      chrome.push({ x0: b.left - r.left, y0: b.top - r.top, x1: b.right - r.left, y1: b.bottom - r.top });
+  }
+  stale = false;
+}
+/* write a style only when it changes */
+function put(k, v) {
+  if (card.style[k] !== v) card.style[k] = v;
+}
+/* each frame: follow the object, dock in a narrow view, and catch selection changes made without a panel redraw
    (a camera mode change, say). Writes the style only when the whole-pixel position changes */
 export function placeCard() {
   if (!card) return;
@@ -182,24 +275,51 @@ export function placeCard() {
   if (card.hidden) return;
   const title = $('#card-title', card);
   if (title && title.textContent !== t.obj.name) title.textContent = t.obj.name;
-  const r = view.getBoundingClientRect();
-  const dock = r.width < DOCK_W;
+  if (stale) measure();
+  /* Lens view: the camera sits at the lens, so the card has no spot beside it on screen */
+  const lens = camMode === 'pov';
+  const dock = vw < DOCK_W;
   if (card.classList.contains('dock') !== dock) {
     card.classList.toggle('dock', dock);
     card._w = 0;
-    card.style.left = card.style.top = '';
+    card.style.left = card.style.top = card.style.bottom = card.style.maxHeight = '';
     card._x = card._y = null;
   }
-  if (dock) return;
+  const b = lens ? null : cardBox(t, vw, vh);
+  const handles = lens ? [] : [aimDotXY(), arrowXY()];
+  if (dock) {
+    /* along the top when the object or a handle is low in the view, else along the bottom; clear of the controls */
+    const top = !lens && dockTop(vh, [b, ...handles]);
+    const inset = dockInset(vh, chrome, top),
+      d = inset + 'px';
+    put('top', top ? d : 'auto');
+    put('bottom', top ? 'auto' : d);
+    /* it stays in its own half of the view (it scrolls if it must), so the object in the other half stays in sight */
+    put('maxHeight', Math.round(Math.max(DOCK_MIN_H, vh / 2 - inset)) + 'px');
+    return;
+  }
+  /* never taller than the view below its toolbar and HUD (it scrolls if it must), so there is always a spot clear of them */
+  put('maxHeight', Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + 'px');
   if (!card._w) {
     card._w = card.offsetWidth;
     card._h = card.offsetHeight;
   }
-  const b = cardBox(t, r.width, r.height);
-  /* wholly behind the camera: keep the last position, still inside the view */
-  const p = b
-    ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: [aimDotXY(), arrowXY()] })
-    : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
+  const w = card._w,
+    h = card._h;
+  /* Lens view: the top-right corner. Otherwise beside the object, on the side it is on now while that is still clear,
+     and held still through a handle drag unless a handle moves under it. Wholly behind the camera: the last position,
+     still inside the view */
+  const p = lens
+    ? cornerPos(w, h, vw, vh, { hard: chrome })
+    : b
+      ? cardPos(b, w, h, vw, vh, {
+          avoid: handles,
+          hard: chrome,
+          soft: targetBox(t, vw, vh),
+          prefer: last && last.side,
+          hold: handleDrag && last,
+        })
+      : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
   if (!p) return;
   last = p;
   if (card._x !== p.x) {

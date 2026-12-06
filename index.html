@@ -679,6 +679,22 @@ main {
   max-height: 50%;
   border-radius: 8px 8px 0 0;
 }
+#card .cardbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* docked, it can fold down to its header row; floating, the fold button is not needed */
+#card:not(.dock) .cardfold {
+  display: none;
+}
+#card.dock.folded .cardbody {
+  display: none;
+}
+.btn.cardfold {
+  margin-left: auto;
+  min-height: 28px;
+}
 /* docked, the card is wide and short: as many columns of fields as fit */
 #card.dock .grid2 {
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
@@ -9172,6 +9188,25 @@ textarea.notes {
     const r = a.r || 0;
     return { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r };
   }
+  function dockTop(H, items) {
+    return areas(items).some((a) => (a.y0 + a.y1) / 2 > H / 2);
+  }
+  function dockInset(H, hard, top, margin = 8) {
+    let d = 0;
+    for (const a of areas(hard)) {
+      const upper = (a.y0 + a.y1) / 2 < H / 2;
+      if (top && upper) d = Math.max(d, a.y1 + margin);
+      if (!top && !upper) d = Math.max(d, H - a.y0 + margin);
+    }
+    return Math.round(d);
+  }
+  function cornerPos(w, h, W, H, { margin = 8, hard = null } = {}) {
+    const K = areas(hard).sort((a, b) => a.y0 - b.y0);
+    const x = W - margin - w;
+    let y = margin;
+    for (const a of K) if (overlaps({ x, y }, w, h, a)) y = a.y1 + margin;
+    return clampCard(x, y, w, h, W, H, margin);
+  }
   var areas = (a) => (Array.isArray(a) ? a : [a]).filter(Boolean).map(areaBox);
   var overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;
 
@@ -13758,7 +13793,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     zr.value = p.zoom;
     zr.addEventListener("input", () => {
       p.zoom = +zr.value;
-      changed("obj");
+      changed();
     });
     return zr;
   }
@@ -13784,7 +13819,14 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       });
       return i;
     };
-    return { ss, vr, hr, shV: field("shiftV", "v", vr, ids.v), shH: field("shiftH", "h", hr, ids.h) };
+    const shV = field("shiftV", "v", vr, ids.v), shH = field("shiftH", "h", hr, ids.h);
+    if (ss) {
+      shV.disabled = !!ss.fixed;
+      shH.disabled = !ss.h;
+    }
+    const vLabel = "Lens shift V %" + (ss ? ss.fixed ? " (fixed)" : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})` : "");
+    const hLabel = "Lens shift H %" + (ss ? ss.h ? ` (${hRange(ss).replace(/%/g, "")})` : " (none)" : "");
+    return { ss, shV, shH, vLabel, hLabel, hasH: !ss || !!ss.h };
   }
   function renderProj() {
     const s = sec("Projectors", [
@@ -14057,15 +14099,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       ),
       fld("Roll °", roll)
     );
-    const { ss, vr, shV, shH } = shiftFields(p, m, lens);
-    if (ss) {
-      shV.disabled = !!ss.fixed;
-      shH.disabled = !ss.h;
-    }
-    const rng2 = ss ? ss.fixed ? " (fixed)" : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})` : "";
+    const { ss, shV, shH, vLabel, hLabel } = shiftFields(p, m, lens);
     g2.append(
-      fld("Lens shift V %" + rng2, shV),
-      fld("Lens shift H %" + (ss ? ss.h ? ` (${hRange(ss).replace(/%/g, "")})` : " (none)" : ""), shH),
+      fld(vLabel, shV),
+      fld(hLabel, shH),
       fld("Light output %", num(p, "out", { kind: "n", step: 1, min: 1, max: 100 }))
     );
     pos.append(g2);
@@ -14925,8 +14962,8 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       renderer.render(scene, camera);
       updateLabels();
     }
-    placeCard();
     placeHandles();
+    placeCard();
   }
 
   // src/ui/guides.js
@@ -16410,12 +16447,39 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
 
   // src/ui/card.js
   var DOCK_W = 640;
+  var DOCK_MIN_H = 120;
+  var CHROME = [".viewbtns", ".hud", "#legend"];
   var card;
   var built = "";
   var last = null;
+  var vw = 0;
+  var vh = 0;
+  var chrome = [];
+  var stale = true;
+  var folded = false;
+  var returnTo = null;
   function initCard() {
     card = $("#card");
-    if (!renderer.domElement.hasAttribute("tabindex")) renderer.domElement.tabIndex = 0;
+    const cv = renderer.domElement;
+    if (!cv.hasAttribute("tabindex")) cv.tabIndex = 0;
+    cv.setAttribute("role", "img");
+    cv.setAttribute("aria-label", "3D view");
+    card.addEventListener("focusin", (e) => {
+      const r = e.relatedTarget;
+      if (r && !card.contains(r)) returnTo = r;
+    });
+    const ro = new ResizeObserver((es) => {
+      for (const e of es) {
+        if (e.target === card) card._w = 0;
+        else stale = true;
+      }
+    });
+    ro.observe(card);
+    ro.observe(view);
+    for (const q of CHROME) {
+      const c = $(q, view);
+      if (c) ro.observe(c);
+    }
     card.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || helpFor || !S.sel) return;
       e.preventDefault();
@@ -16425,7 +16489,10 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   }
   function close() {
     if (S.sel) select(S.sel.kind, null);
-    renderer.domElement.focus();
+    let r = returnTo;
+    returnTo = null;
+    if (r && !r.isConnected && r.id) r = document.getElementById(r.id);
+    (r && r.isConnected && !card.contains(r) && r !== document.body ? r : renderer.domElement).focus();
   }
   function target() {
     if (!S.sel || camMode === "person") return null;
@@ -16436,23 +16503,25 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return obj ? { kind, obj } : null;
   }
   var LENS_BOX = 24;
+  function screenBox(x, W, H) {
+    const pts = [0, 1].flatMap((u) => [0, 1].map((v) => screenWorld(x, u, v).p)).map((p) => p.clone().project(camera)).filter((v) => v.z <= 1).map((v) => ({ x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H }));
+    return pts.length ? boxOf(pts) : null;
+  }
   function cardBox(t, W, H) {
-    const pts = (t.kind === "proj" ? [lensPos(t.obj)] : [0, 1].flatMap((u) => [0, 1].map((v) => screenWorld(t.obj, u, v).p))).map((p) => p.clone().project(camera)).filter((v) => v.z <= 1).map((v) => ({ x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H }));
-    if (!pts.length) return null;
-    const b = boxOf(pts);
-    if (t.kind === "proj") {
-      const r = LENS_BOX / 2;
-      return { x0: b.x0 - r, y0: b.y0 - r, x1: b.x1 + r, y1: b.y1 + r };
-    }
-    return b;
+    if (t.kind === "scr") return screenBox(t.obj, W, H);
+    const v = lensPos(t.obj).project(camera);
+    if (v.z > 1) return null;
+    const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, r = LENS_BOX / 2;
+    return { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
+  }
+  function targetBox(t, W, H) {
+    if (t.kind !== "proj" || t.obj.target === "auto") return null;
+    const x = S.screens.find((s) => s.id === t.obj.target);
+    return x ? screenBox(x, W, H) : null;
   }
   function projCard(p) {
     const m = modelOf2(p), id = (k) => `c-${p.id}-${k}`;
-    const { ss, vr, hr, shV, shH } = shiftFields(p, m, lensOf2(p), { v: id("shiftV"), h: id("shiftH") });
-    if (ss) {
-      shV.disabled = !!ss.fixed;
-      shH.disabled = !ss.h;
-    }
+    const { shV, shH, vLabel, hLabel, hasH } = shiftFields(p, m, lensOf2(p), { v: id("shiftV"), h: id("shiftH") });
     const model = el("p", "note");
     model.textContent = m ? m.name : "";
     const g = el("div", "grid2");
@@ -16461,15 +16530,24 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       fld("Turn (yaw) °", num(p, "yaw", { id: id("yaw"), kind: "n", step: 0.5, min: -360, max: 360 })),
       fld("Tilt (pitch) °", num(p, "pitch", { id: id("pitch"), kind: "n", step: 0.5, min: -90, max: 90 })),
       fld("Zoom (throw ratio)", zoomSlider(p, id("zoom")), { wide: true, ro: "tr" }),
-      fld("Lens shift V %" + (ss && ss.fixed ? " (fixed)" : ` (${+vr[0].toFixed(1)} to ${+vr[1].toFixed(1)})`), shV)
+      fld(vLabel, shV)
     );
-    if (ss && ss.h) g.append(fld(`Lens shift H % (${+hr[0].toFixed(1)} to ${+hr[1].toFixed(1)})`, shH));
+    if (hasH) g.append(fld(hLabel, shH));
     g.append(fld("Target surface", sel(p, "target", targetOptions(p), { id: id("target") }), { wide: true }));
     const r = el("div", "row");
     r.append(
-      btn("Aim at target", () => fitProj(p, "aim")),
-      btn("Zoom to fill", () => fitProj(p, "fill")),
-      btn("Place level for target", () => fitProj(p, "place"))
+      idd(
+        btn("Aim at target", () => fitProj(p, "aim")),
+        id("aim")
+      ),
+      idd(
+        btn("Zoom to fill", () => fitProj(p, "fill")),
+        id("fill")
+      ),
+      idd(
+        btn("Place level for target", () => fitProj(p, "place")),
+        id("place")
+      )
     );
     const more = btn(
       "More settings",
@@ -16479,10 +16557,15 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       },
       "linkbtn"
     );
+    more.id = id("more");
     const pv = el("p", "verdict");
     pv.dataset.ro = "pverdict";
     return [model, g, r, more, pv];
   }
+  var idd = (b, id) => {
+    b.id = id;
+    return b;
+  };
   function screenCard(x) {
     const g = el("div", "grid2");
     const syncH = () => {
@@ -16512,6 +16595,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       },
       "linkbtn"
     );
+    more.id = `c-${x.id}-more`;
     const sv = el("p", "verdict");
     sv.dataset.ro = "sverdict";
     sv.innerHTML = screenVerdict(x);
@@ -16523,8 +16607,9 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const a = document.activeElement;
     const focusId = a && card.contains(a) ? a.id : null;
     const body = t && (t.kind === "proj" ? projCard(t.obj) : screenCard(t.obj));
-    built = t ? t.kind + ":" + t.obj.id : "";
-    last = null;
+    const key = t ? t.kind + ":" + t.obj.id : "";
+    if (key !== built) last = null;
+    built = key;
     card.innerHTML = "";
     card._w = 0;
     if (!body) {
@@ -16536,14 +16621,47 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const h = el("h3");
     h.id = "card-title";
     h.textContent = t.obj.name;
+    const oid = t.obj.id;
+    const fold = btn("", () => setFolded(!folded), "btn sm ghost cardfold");
+    fold.id = `c-${oid}-fold`;
+    fold.setAttribute("aria-controls", "card-body");
     const x = btn("×", close, "btn sm ghost cardx");
+    x.id = `c-${oid}-close`;
     x.setAttribute("aria-label", "Close (deselect)");
     x.title = "Close (deselect)";
-    head.append(h, x);
-    card.append(head, ...body);
+    head.append(h, fold, x);
+    const main = el("div", "cardbody");
+    main.id = "card-body";
+    main.append(...body);
+    card.append(head, main);
+    setFolded(folded);
     card.setAttribute("aria-labelledby", "card-title");
     card.hidden = false;
     if (focusId) document.getElementById(focusId)?.focus();
+  }
+  function setFolded(on) {
+    folded = on;
+    card.classList.toggle("folded", on);
+    const b = card.querySelector(".cardfold");
+    if (!b) return;
+    b.textContent = on ? "Show settings" : "Hide settings";
+    b.setAttribute("aria-expanded", on ? "false" : "true");
+  }
+  function measure() {
+    const r = view.getBoundingClientRect();
+    vw = r.width;
+    vh = r.height;
+    chrome = [];
+    for (const q of CHROME) {
+      const c = $(q, view);
+      const b = c && c.getBoundingClientRect();
+      if (b && b.width && b.height)
+        chrome.push({ x0: b.left - r.left, y0: b.top - r.top, x1: b.right - r.left, y1: b.bottom - r.top });
+    }
+    stale = false;
+  }
+  function put(k, v) {
+    if (card.style[k] !== v) card.style[k] = v;
   }
   function placeCard() {
     if (!card) return;
@@ -16552,21 +16670,38 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     if (card.hidden) return;
     const title = $("#card-title", card);
     if (title && title.textContent !== t.obj.name) title.textContent = t.obj.name;
-    const r = view.getBoundingClientRect();
-    const dock = r.width < DOCK_W;
+    if (stale) measure();
+    const lens = camMode === "pov";
+    const dock = vw < DOCK_W;
     if (card.classList.contains("dock") !== dock) {
       card.classList.toggle("dock", dock);
       card._w = 0;
-      card.style.left = card.style.top = "";
+      card.style.left = card.style.top = card.style.bottom = card.style.maxHeight = "";
       card._x = card._y = null;
     }
-    if (dock) return;
+    const b = lens ? null : cardBox(t, vw, vh);
+    const handles = lens ? [] : [aimDotXY(), arrowXY()];
+    if (dock) {
+      const top = !lens && dockTop(vh, [b, ...handles]);
+      const inset = dockInset(vh, chrome, top), d = inset + "px";
+      put("top", top ? d : "auto");
+      put("bottom", top ? "auto" : d);
+      put("maxHeight", Math.round(Math.max(DOCK_MIN_H, vh / 2 - inset)) + "px");
+      return;
+    }
+    put("maxHeight", Math.round(Math.max(DOCK_MIN_H, vh - dockInset(vh, chrome, true) - 8)) + "px");
     if (!card._w) {
       card._w = card.offsetWidth;
       card._h = card.offsetHeight;
     }
-    const b = cardBox(t, r.width, r.height);
-    const p = b ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: [aimDotXY(), arrowXY()] }) : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
+    const w = card._w, h = card._h;
+    const p = lens ? cornerPos(w, h, vw, vh, { hard: chrome }) : b ? cardPos(b, w, h, vw, vh, {
+      avoid: handles,
+      hard: chrome,
+      soft: targetBox(t, vw, vh),
+      prefer: last && last.side,
+      hold: handleDrag && last
+    }) : last && { ...clampCard(last.x, last.y, w, h, vw, vh), side: last.side };
     if (!p) return;
     last = p;
     if (card._x !== p.x) {

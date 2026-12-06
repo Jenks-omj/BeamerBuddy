@@ -666,6 +666,22 @@ main {
   max-height: 50%;
   border-radius: 8px 8px 0 0;
 }
+#card .cardbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* docked, it can fold down to its header row; floating, the fold button is not needed */
+#card:not(.dock) .cardfold {
+  display: none;
+}
+#card.dock.folded .cardbody {
+  display: none;
+}
+.btn.cardfold {
+  margin-left: auto;
+  min-height: 28px;
+}
 /* docked, the card is wide and short: as many columns of fields as fit */
 #card.dock .grid2 {
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
