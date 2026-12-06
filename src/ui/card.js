@@ -5,6 +5,7 @@ import { aspectVal, bendOf, lensPos, screenWorld } from '../scene/geometry.js';
 import { renderer, view } from '../scene/three.js';
 import { S, camera, tab } from '../state/live.js';
 import { camMode, povId } from './camera.js';
+import { aimDotXY } from './handles.js';
 import { shiftFields, fitProj, targetOptions, zoomSlider } from './panels/projectors.js';
 import { lensOf, modelOf } from '../state/bound.js';
 import { $, el } from './dom.js';
@@ -197,7 +198,7 @@ export function placeCard() {
   const b = cardBox(t, r.width, r.height);
   /* wholly behind the camera: keep the last position, still inside the view */
   const p = b
-    ? cardPos(b, card._w, card._h, r.width, r.height)
+    ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: aimDotXY() })
     : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
   if (!p) return;
   last = p;

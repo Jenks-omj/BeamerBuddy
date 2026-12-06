@@ -519,6 +519,58 @@ main {
   pointer-events: none;
   overflow: hidden;
 }
+/* handles over the 3D view (src/ui/handles.js): the layer lets clicks through, the handles themselves take them */
+#handles {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* the aim dot: a 28 px target around a filled disc where the picture centre lands; a hollow ring when it lands on
+   nothing (the shape, not just the colour, tells them apart) */
+.aimdot {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+.aimdot::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.aimdot.miss::before {
+  inset: 5px;
+  background: transparent;
+  border: 4px solid var(--accent);
+  box-shadow:
+    0 0 0 1px #fff,
+    inset 0 0 0 1px #fff;
+}
+.aimdot:hover,
+.aimdot.on {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.aimdot.on {
+  cursor: grabbing;
+}
+.aimdot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* the settings card beside the selected object in the 3D view (src/ui/card.js) */
 #card {
   position: absolute;

@@ -532,6 +532,58 @@ main {
   pointer-events: none;
   overflow: hidden;
 }
+/* handles over the 3D view (src/ui/handles.js): the layer lets clicks through, the handles themselves take them */
+#handles {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* the aim dot: a 28 px target around a filled disc where the picture centre lands; a hollow ring when it lands on
+   nothing (the shape, not just the colour, tells them apart) */
+.aimdot {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+.aimdot::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.aimdot.miss::before {
+  inset: 5px;
+  background: transparent;
+  border: 4px solid var(--accent);
+  box-shadow:
+    0 0 0 1px #fff,
+    inset 0 0 0 1px #fff;
+}
+.aimdot:hover,
+.aimdot.on {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.aimdot.on {
+  cursor: grabbing;
+}
+.aimdot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* the settings card beside the selected object in the 3D view (src/ui/card.js) */
 #card {
   position: absolute;
@@ -1572,6 +1624,7 @@ textarea.notes {
     <section id="view" aria-label="3D venue">
       <div id="labels"></div>
       <div id="card" role="group" hidden></div>
+      <div id="handles"></div>
       <div class="hud"><div class="chip" id="hint">Click an object to change it · drag space to orbit · click empty space to deselect · WASD to walk, Q/E down/up, Shift for faster</div><div class="chip" id="perf"></div><div class="ghelp" id="guideHelp" hidden><b>Guide tool on</b><dl>
         <dt>Click + drag</dt><dd>From a wall or screen into the room; on the floor, measures from the nearest wall</dd>
         <dt>Click, move, click</dt><dd>Same, without holding the button</dd>
@@ -8971,8 +9024,8 @@ textarea.notes {
     const s = String(n);
     const e = s.match(/e-(\d+)$/);
     if (e) return +e[1];
-    const dot = s.indexOf(".");
-    return dot < 0 ? 0 : s.length - dot - 1;
+    const dot2 = s.indexOf(".");
+    return dot2 < 0 ? 0 : s.length - dot2 - 1;
   }
   function scrubValue(start, dy, step, { shift = false, alt = false, min, max, px = 4 } = {}) {
     const k = shift ? 10 : alt ? 0.1 : 1;
@@ -8985,7 +9038,7 @@ textarea.notes {
   }
 
   // src/core/cardpos.js
-  function cardPos(box, w, h, W, H, { gap = 16, margin = 8 } = {}) {
+  function cardPos(box, w, h, W, H, { gap = 16, margin = 8, avoid = null } = {}) {
     const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
     const sides = [
       [box.x1 + gap, cy - h / 2, "x"],
@@ -8997,7 +9050,7 @@ textarea.notes {
       const fits = ax === "x" ? x >= margin && x + w <= W - margin : y >= margin && y + h <= H - margin;
       if (!fits) continue;
       const p = clampCard(x, y, w, h, W, H, margin);
-      if (!overlaps(p, w, h, box)) return p;
+      if (!overlaps(p, w, h, box) && !covers(p, w, h, avoid)) return p;
     }
     return clampCard(sides[0][0], sides[0][1], w, h, W, H, margin);
   }
@@ -9013,6 +9066,11 @@ textarea.notes {
     return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
   }
   var overlaps = (p, w, h, b) => p.x < b.x1 && b.x0 < p.x + w && p.y < b.y1 && b.y0 < p.y + h;
+  var covers = (p, w, h, a) => {
+    if (!a) return false;
+    const r = a.r || 0;
+    return overlaps(p, w, h, { x0: a.x - r, y0: a.y - r, x1: a.x + r, y1: a.y + r });
+  };
 
   // src/core/collide.js
   var add = (p, o) => ({ x: p.x + o.x, y: p.y + o.y, z: p.z + o.z });
@@ -9691,6 +9749,150 @@ textarea.notes {
     buildOccluders();
   }
 
+  // src/core/aim.js
+  var D2R2 = Math.PI / 180;
+  var r2 = (x) => Math.round(x * 100) / 100 + 0;
+  function aimAngles(d, { cx, cy, roll, pitch }) {
+    const rr = roll * D2R2, c0 = { x: cx * Math.cos(rr) - cy * Math.sin(rr), y: cx * Math.sin(rr) + cy * Math.cos(rr), z: -1 };
+    const len = Math.hypot(d.x, d.y, d.z) || 1, n = Math.hypot(c0.x, c0.y, c0.z);
+    const A = c0.y, B = -c0.z, k = n * d.y / len, R = Math.hypot(A, B);
+    let P = null;
+    if (Math.abs(k) <= R) {
+      const base = Math.atan2(B, A) / D2R2, off = Math.acos(k / R) / D2R2;
+      const wrap = (a) => ((a + 180) % 360 + 360) % 360 - 180;
+      const cands = [wrap(base + off), wrap(base - off)].filter((a) => a >= -90 - 1e-9 && a <= 90 + 1e-9);
+      if (cands.length) P = cands.reduce((a, b) => Math.abs(b - pitch) < Math.abs(a - pitch) ? b : a);
+    }
+    const reached = P != null;
+    if (!reached) P = k < 0 ? -90 : 90;
+    const p = P * D2R2, vz = c0.y * Math.sin(p) + c0.z * Math.cos(p), vx = c0.x;
+    let yaw = Math.atan2(d.x, d.z) / D2R2 - Math.atan2(vx, vz) / D2R2;
+    yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
+    if (yaw === -180) yaw = 180;
+    return { yaw: r2(yaw), pitch: r2(P), reached };
+  }
+
+  // src/core/suggest.js
+  var SUG_TOL = 0.01;
+  function reaches(r, need) {
+    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
+  }
+  function throwNeeded(m, contentAspect, chordW, chordH, dist) {
+    const chipAspect = m.rw / m.rh, aspect = contentAspect || chipAspect;
+    const widthShare = aspect >= chipAspect ? 1 : aspect / chipAspect, heightShare = aspect >= chipAspect ? 1 / aspect : 1 / chipAspect;
+    return dist / Math.max(chordW / widthShare, chordH / heightShare);
+  }
+  function lumensNeeded(target2, chordW, chordH, gain, derate, m, contentAspect) {
+    const chipAspect = m.rw / m.rh, aspect = contentAspect || chipAspect, contentShareOfChip = aspect >= chipAspect ? chipAspect / aspect : aspect / chipAspect;
+    return target2 * PI * chordW * chordH / (gain || 1) / (derate / 100) / contentShareOfChip;
+  }
+  function lensFit({ m, own, need, dist, models, needForBody, lensesForBody, rangeFor }) {
+    const fits = own.filter((o) => reaches(o.r, need));
+    if (fits.length) return { fits, near: null, k: dist / need, alt: [] };
+    const k = dist / need;
+    let near = null, nd = Infinity;
+    for (const o of own) {
+      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
+      if (g < nd) {
+        nd = g;
+        near = o;
+      }
+    }
+    const lm0 = +m.lm || 1;
+    const alt = [];
+    for (const [lo, hi] of [
+      [0.7, 1.45],
+      [0.5, 2]
+    ]) {
+      alt.length = 0;
+      for (const c of models) {
+        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
+        const nc = needForBody(c);
+        let best = null, bs = Infinity;
+        for (const l of lensesForBody(c)) {
+          if (l.custom || l.user) continue;
+          const r = rangeFor(l, c);
+          if (!reaches(r, nc)) continue;
+          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
+          if (sc < bs) {
+            bs = sc;
+            best = { l, r };
+          }
+        }
+        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
+      }
+      if (alt.length >= 3) break;
+    }
+    alt.sort((a, b) => a.d - b.d);
+    return { fits, near, k, alt };
+  }
+  function pickWithAlternatives(list) {
+    if (!list.length) return [];
+    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!seen.has(c.m.mfr)) {
+        res.push(c);
+        seen.add(c.m.mfr);
+      }
+    }
+    for (const c of list) {
+      if (res.length >= 4) break;
+      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
+    }
+    return res;
+  }
+
+  // src/core/stats.js
+  function contentWidthPx(q) {
+    const ca = q.Wc / q.Hc;
+    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
+  }
+  function kitName(q) {
+    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
+  }
+  function planMetrics(plan, stats2, ws) {
+    const kit = {};
+    let lm = 0, pix = null, cost = 0, costN = 0;
+    plan.projectors.forEach((p) => {
+      if (p.cost != null) {
+        cost += +p.cost;
+        costN++;
+      }
+      const st = stats2.proj[p.id];
+      if (!st || !st.q.on) return;
+      const q = st.q;
+      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
+      lm += q.lm;
+      if (st.dist && st.tgt) {
+        const sz = q.Wc * st.dist / contentWidthPx(q);
+        pix = Math.max(pix || 0, sz);
+      }
+    });
+    plan.screens.forEach((x) => {
+      if (x.cost != null) {
+        cost += +x.cost;
+        costN++;
+      }
+    });
+    const scr = plan.screens.map((x) => ({ x, st: stats2.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
+    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null;
+    return {
+      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
+      lm,
+      pix,
+      target: plan.target,
+      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
+      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
+      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
+      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
+      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
+      bad: ws.filter((w) => w.lvl === "bad").length,
+      warn: ws.filter((w) => w.lvl === "warn").length,
+      cost: costN ? cost : null
+    };
+  }
+
   // src/ui/panels/people.js
   function newRiser(over = {}) {
     return Object.assign(
@@ -10322,9 +10524,9 @@ textarea.notes {
     const rs = sec("Stage risers", [
       btn("+ Add riser", () => {
         const A = stageAnchor();
-        const r2 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
-        S.risers.push(r2);
-        S.sel = { kind: "rsr", id: r2.id };
+        const r3 = newRiser({ yaw: A.yaw, ...stagePt(A, 0, 2.5) });
+        S.risers.push(r3);
+        S.sel = { kind: "rsr", id: r3.id };
         changed("surf");
         render();
       }),
@@ -10338,21 +10540,21 @@ textarea.notes {
       )
     );
     const rl = el("div", "list");
-    (S.risers || []).forEach((r2) => {
+    (S.risers || []).forEach((r3) => {
       const it = el("button", "item");
       it.type = "button";
-      it.setAttribute("aria-current", S.sel && S.sel.id === r2.id ? "true" : "false");
+      it.setAttribute("aria-current", S.sel && S.sel.id === r3.id ? "true" : "false");
       const d = el("span", "dot");
       d.style.background = "var(--riser-base)";
       d.style.border = "1px solid var(--edge)";
       const mid = el("div");
       mid.style.minWidth = "0";
       mid.append(
-        el("div", "nm", esc(r2.name)),
-        el("div", "sub", `${fmtLen(r2.w, 2)} × ${fmtLen(r2.d, 2)} · ${fmtLen(r2.h, 2)} high`)
+        el("div", "nm", esc(r3.name)),
+        el("div", "sub", `${fmtLen(r3.w, 2)} × ${fmtLen(r3.d, 2)} · ${fmtLen(r3.h, 2)} high`)
       );
       it.append(d, mid, el("div", "ro", ""));
-      it.addEventListener("click", () => select("rsr", r2.id));
+      it.addEventListener("click", () => select("rsr", r3.id));
       rl.append(it);
     });
     if (!(S.risers || []).length) rl.append(el("p", "note", "No risers in this plan."));
@@ -10451,198 +10653,619 @@ textarea.notes {
     }
   }
 
-  // src/ui/labels.js
-  function updateLabels() {
-    const items = [];
-    S.projectors.forEach((p) => items.push({ id: p.id, t: p.name, c: p.color, pos: lensPos(p).add(V(0, 0.45, 0)) }));
-    S.screens.forEach(
-      (s) => items.push({ id: s.id, t: s.name, c: null, pos: screenWorld(s, 0.5, 1).p.add(V(0, 0.25, 0)) })
+  // src/ui/panels/report.js
+  function renderReport() {
+    renderOptions();
+    renderProposal();
+    const s = sec("Screens", [btn("Copy report", copyReport)]);
+    const w = el("div", "tblwrap");
+    w.dataset.ro = "rscr";
+    s.append(w);
+    panel.append(s);
+    const s2 = sec("Projectors");
+    const w2 = el("div", "tblwrap");
+    w2.dataset.ro = "rproj";
+    s2.append(w2);
+    panel.append(s2);
+    if (S.guides.length) {
+      const sg = sec("Guides");
+      const wg = el("div", "tblwrap");
+      wg.innerHTML = `<table><thead><tr><th>Guide</th><th>Runs</th><th>Position</th></tr></thead><tbody>${S.guides.map((g) => `<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(g.color)};margin-right:6px"></span>${esc(g.name)}</td><td>${RUN_NAME[g.run]}</td><td>${esc(guideText(g))}</td></tr>`).join("")}</tbody></table>`;
+      sg.append(wg);
+      panel.append(sg);
+    }
+    if (S.measures.length) {
+      const sm = sec("Measurements", [
+        btn(
+          "Clear all",
+          () => {
+            S.measures = [];
+            save();
+            render();
+          },
+          "btn sm danger"
+        )
+      ]);
+      const wm = el("div", "tblwrap");
+      wm.innerHTML = `<table><thead><tr><th>From</th><th>To</th><th>Distance</th><th>Along floor</th><th>Height</th></tr></thead><tbody>${S.measures.map((m) => {
+        const a = endPos(m.a), b = endPos(m.b);
+        if (!a || !b) return "";
+        const q = measInfo(a, b);
+        return `<tr><td>${esc(endName(m.a))}</td><td>${esc(endName(m.b))}</td><td class="n">${fmtLen(q.tot)}</td><td class="n">${fmtLen(q.plan)}</td><td class="n">${fmtLen(q.rise)}</td></tr>`;
+      }).join("")}</tbody></table>`;
+      sm.append(wm);
+      panel.append(sm);
+    }
+    const s3 = sec("Warnings");
+    const w3 = el("ul", "msgs");
+    w3.dataset.ro = "rwarn";
+    s3.append(w3);
+    panel.append(s3);
+    const s4 = sec("How the numbers are made");
+    s4.append(
+      el(
+        "p",
+        "note",
+        `Each surface point receives E = (lumens ÷ image area at 1 m) × cos(incidence) ÷ (axial distance² × cos(off-axis angle)), summed over every projector that reaches it without being blocked by a screen or a person. Luminance = E × gain ÷ π (nits); 1 fL = 3.426 nits. Lumens are spec values × lens factor × output % × derate. Contrast is (projected + ambient) ÷ ambient luminance. These are planning estimates: confirm lens choice and shift range with the Christie and Barco lens calculators before ordering.`
+      )
     );
-    guideLabels(items);
-    measLabels(items);
-    crowdLabels(items);
-    distLast.forEach(
-      (d, i) => items.push({
-        id: "d:" + d.id + ":" + i,
-        dist: true,
-        dh: d.k === "y",
-        pos: d.k === "y" ? d.b : d.a.clone().lerp(d.b, d.k === "s" ? 0.62 : 0.38),
-        h: d.tag
-      })
-    );
-    const r = renderer.domElement.getBoundingClientRect();
-    const seen = /* @__PURE__ */ new Set(), placed = [];
-    items.sort((a, b) => (a.cls === "gtag" || a.cls === "mtag") - (b.cls === "gtag" || b.cls === "mtag"));
-    items.forEach((it) => {
-      let d = labelsEl.querySelector(`[data-id="${it.id}"]`);
-      if (!d) {
-        d = el("div", (it.dist ? "tag dtag" : "tag") + (it.cls ? " " + it.cls : ""));
-        d.dataset.id = it.id;
-        labelsEl.append(d);
-      }
-      seen.add(it.id);
-      if (it.dist) d.classList.toggle("dh", !!it.dh);
-      if (it.cls) d.classList.toggle("sel", !!it.sel);
-      const html = it.h || (it.c ? `<b style="background:${it.c}"></b>` : "") + esc(it.t);
-      if (d._h !== html && !d._edit) {
-        d.innerHTML = html;
-        d._h = html;
-        d._bw = 0;
-      }
-      const v = it.pos.clone().project(camera);
-      const vis = v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && camMode !== "pov";
-      if (d.hidden !== !vis) d.hidden = !vis;
-      if (!vis) return;
-      let x = Math.round((v.x + 1) / 2 * r.width), y = Math.round((1 - v.y) / 2 * r.height);
-      if (!d._bw) {
-        d._bw = d.offsetWidth;
-        d._bh = d.offsetHeight;
-      }
-      const w = d._bw, h = d._bh;
-      const box = (yy) => it.dist ? it.dh ? [x + 12, yy - h / 2, w, h] : [x - w / 2, yy - h / 2, w, h] : [x - w / 2, yy - 1.3 * h, w, h];
-      const hits = (b) => placed.some((q) => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3]);
-      if ((it.cls === "gtag" || it.cls === "mtag") && hits(box(y)))
-        for (const k of [1, -1, 2, -2, 3, -3, 4, -4]) {
-          const yy = y + k * (h + 3);
-          if (!hits(box(yy))) {
-            y = yy;
-            break;
-          }
-        }
-      placed.push(box(y));
-      if (d._x !== x) {
-        d.style.left = x + "px";
-        d._x = x;
-      }
-      if (d._y !== y) {
-        d.style.top = y + "px";
-        d._y = y;
-      }
+    panel.append(s4);
+  }
+  function buildReportTables() {
+    const rs = document.querySelector('[data-ro="rscr"]');
+    if (rs) {
+      let h = `<table><thead><tr><th>Screen</th><th>Coverage</th><th>Average</th><th>Min–max</th><th>Uniformity</th><th>Blend overlap</th><th>Shadowed</th><th>Contrast</th><th>vs target</th></tr></thead><tbody>`;
+      S.screens.forEach((x) => {
+        const st = stats.scr[x.id];
+        if (!st) return;
+        const u = st.mx > 0 ? st.mn / st.mx : 0;
+        const rating = st.avg >= S.target ? '<span class="pill ok">Meets</span>' : st.avg >= S.target * 0.7 ? '<span class="pill warn">Close</span>' : '<span class="pill bad">Low</span>';
+        h += `<tr><td>${esc(x.name)}</td><td class="n">${pct(st.cov)}</td><td class="n">${fmtL(st.avg, x.gain)}</td><td class="n">${fmtL(st.mn, x.gain)} – ${fmtL(st.mx, x.gain)}</td><td class="n">${pct(u)}</td><td class="n">${pct(st.ov)}</td><td class="n">${st.shd > 0 ? `<span class="bad">${pct(st.shd)}</span>` : "0%"}</td><td class="n">${isFinite(st.contrast) ? st.contrast.toFixed(0) + ":1" : "∞"}</td><td>${st.cov ? rating : '<span class="pill bad">Unlit</span>'}</td></tr>`;
+      });
+      if (!S.screens.length) h += `<tr><td colspan="9">No screens in this plan.</td></tr>`;
+      rs.innerHTML = h + "</tbody></table>";
+    }
+    const rp = document.querySelector('[data-ro="rproj"]');
+    if (rp) {
+      let h = `<table><thead><tr><th>Projector</th><th>Model</th><th>Lens · TR</th><th>Lumens used</th><th>Throw</th><th>Image W × H</th><th>Lands on</th><th>Avg on target</th><th>Off-axis</th><th>Keystone</th></tr></thead><tbody>`;
+      S.projectors.forEach((p) => {
+        const st = stats.proj[p.id];
+        if (!st) return;
+        const q = st.q;
+        const d = st.dist;
+        h += `<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px"></span>${esc(p.name)}</td><td>${esc(q.m.name)}</td><td>${esc(q.lens.name.split(" (")[0])} · <span class="mono">${q.tr.toFixed(2)}:1</span></td><td class="n">${Math.round(q.lmContent).toLocaleString()}</td><td class="n">${fmtLen(d)}</td><td class="n">${d ? fmtLen(q.Wc * d, 1) + " × " + fmtLen(q.Hc * d, 1) : "—"}</td><td>${st.tgt ? esc(st.tgt.label) : "nothing"}</td><td class="n">${st.tgt ? fmtL(st.avg, st.tgt.gain) : "—"}</td><td class="n">${st.keystone != null ? st.keystone.toFixed(0) + "°" : "—"}</td><td>${((k) => !k || !k.on ? k && k.spec ? "off" : "off · not on file" : k.state === "ok" ? `on · ${pct(k.use)} of chip` : k.state === "capped" ? "partial" : "not applied")(q.ks)}</td></tr>`;
+      });
+      if (!S.projectors.length) h += `<tr><td colspan="10">No projectors in this plan.</td></tr>`;
+      rp.innerHTML = h + "</tbody></table>";
+    }
+    const rc = document.querySelector('[data-ro="rcmp"]');
+    if (rc) {
+      const cols = compareCols();
+      rc.hidden = !S.options.length;
+      if (S.options.length) rc.innerHTML = compareHTML(cols);
+    }
+    const rw = document.querySelector('[data-ro="rwarn"]');
+    if (rw) {
+      const ws = allWarnings();
+      rw.innerHTML = ws.length ? ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") : '<li class="ok">No shadows, out-of-range lenses or people in beams.</li>';
+    }
+  }
+  function projWarnings(p) {
+    const st = stats.proj[p.id];
+    const out = [];
+    if (!st) return out;
+    const q = st.q;
+    if (!q.on) {
+      out.push({ lvl: "warn", t: `${p.name} is switched off.` });
+      return out;
+    }
+    if (!st.hit) out.push({ lvl: "bad", t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
+    const ww = wallWarning(p, "proj");
+    if (ww) out.push({ lvl: "warn", t: ww });
+    const kq = q.ks;
+    if (kq && kq.on) {
+      const sp = kq.spec;
+      if (kq.state === "none")
+        out.push({
+          lvl: "bad",
+          t: `${p.name}: the ${q.m.name} has ${ksSpecText(sp)}, so the picture stays a trapezoid.`
+        });
+      else if (kq.state === "capped")
+        out.push({
+          lvl: "warn",
+          t: `${p.name} needs ${kq.need.v.toFixed(0)}° vertical and ${kq.need.h.toFixed(0)}° horizontal keystone; the ${q.m.name} allows ${ksSpecText(sp)}. The picture stays partly keystoned.`
+        });
+      else if (kq.state === "curved")
+        out.push({ lvl: "warn", t: `${p.name}: keystone can't square a picture on a curved screen. Use warp mapping.` });
+      else if (kq.state === "ok" && kq.use < 0.8)
+        out.push({
+          lvl: "warn",
+          t: `${p.name}: keystone correction uses only ${pct(kq.use)} of the chip. Squaring the projector or using lens shift keeps more resolution.`
+        });
+    } else if (st.keystone != null && st.keystone > 20)
+      out.push({
+        lvl: "warn",
+        t: `${p.name} meets its surface ${st.keystone.toFixed(0)}° off-axis. Expect keystone/warp correction and uneven brightness${kq && kq.spec ? ` (the ${q.m.name} has ${ksSpecText(kq.spec)})` : ""}.`
+      });
+    const ss = shiftSpec(q.m, q.lens);
+    if (ss) {
+      if (shiftUse(ss, p.shiftV, p.shiftH).f > 1.005)
+        out.push({
+          lvl: ss.fixed ? "bad" : "warn",
+          t: ss.fixed ? `${p.name}: the ${q.m.name} has a fixed lens offset and no lens shift. Set shift V to ${ss.base}% and H to 0%, or pick the model again.` : `${p.name}: lens shift V ${p.shiftV}% / H ${p.shiftH}% is outside this lens's range of V ${ss.v[0]}% to ${ss.v[1]}%, H ${hRange(ss)}${ss.env === "diamond" || ss.circ ? " (V and H share one range)" : ""}.`
+        });
+    } else if (Math.abs(p.shiftV) > 60 || Math.abs(p.shiftH) > 30)
+      out.push({
+        lvl: "warn",
+        t: `${p.name}: lens shift V ${p.shiftV}% / H ${p.shiftH}% is beyond what many zoom lenses allow. Check the lens spec.`
+      });
+    const o = orientOf(q.m), mk = mountOf(p);
+    if (o) {
+      if (mk === "ceiling" && o.ceil === false)
+        out.push({
+          lvl: "bad",
+          t: `${p.name}: the ${q.m.name} can't be mounted upside down. Set Mounting to Table / floor or pick another projector.`
+        });
+      if (isPortrait(mk) && o.port === false)
+        out.push({
+          lvl: "bad",
+          t: `${p.name}: the ${q.m.name} isn't rated for portrait (on its side). Set Mounting to landscape or pick another projector.`
+        });
+      const trim = wrap180((+p.roll || 0) - MOUNTS.find((x) => x[0] === mk)[2]);
+      if (o.roll != null && Math.abs(trim) > o.roll + 0.25)
+        out.push({
+          lvl: "bad",
+          t: `${p.name} is rolled ${Math.abs(trim).toFixed(1)}° off ${isPortrait(mk) ? "its side" : "level"}; the ${q.m.name} allows ±${o.roll}° side to side.`
+        });
+      if (!o.free && o.tilt != null && Math.abs(p.pitch) > o.tilt + 0.25)
+        out.push({
+          lvl: "bad",
+          t: `${p.name} is tilted ${Math.abs(p.pitch).toFixed(1)}° ${p.pitch < 0 ? "down" : "up"}; the ${q.m.name} is only rated for ±${o.tilt}°.${o.note ? " " + o.note : ""}`
+        });
+    }
+    if (q.m.dis)
+      out.push({
+        lvl: "warn",
+        t: `${p.name}: the ${q.m.name} is discontinued (${q.m.dis}). Check availability with your rental house.`
+      });
+    if (q.m.unc)
+      out.push({
+        lvl: "warn",
+        t: `${p.name}: specs for the ${q.m.name} come from a partial or dealer listing. Confirm them with the maker.`
+      });
+    if (q.lens.no && q.lens.no.some((k) => bodyKeys(q.m).includes(k)))
+      out.push({ lvl: "bad", t: `${p.name}: this lens is not listed for the ${q.m.name}.` });
+    if (q.lens.est)
+      out.push({
+        lvl: "warn",
+        t: `${p.name}: the ${q.lens.name} ratio on this chip is estimated from neighbouring lenses.`
+      });
+    return out;
+  }
+  function allWarnings() {
+    const w = [];
+    S.projectors.forEach((p) => w.push(...projWarnings(p)));
+    S.screens.forEach((x) => {
+      const ww = wallWarning(x, "scr");
+      if (ww) w.push({ lvl: "warn", t: ww });
+      const st = stats.scr[x.id];
+      if (!st) return;
+      shadowGroups(st).forEach((g) => w.push({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
+      if (st.cov > 0 && st.cov < 0.98)
+        w.push({ lvl: "warn", t: `${x.name} is only ${pct(st.cov)} covered by projection.` });
+      if (st.cov === 0) w.push({ lvl: "warn", t: `${x.name} receives no projection.` });
+      if (st.cov > 0 && st.avg < S.target * 0.7)
+        w.push({
+          lvl: "warn",
+          t: `${x.name} averages ${fmtL(st.avg, x.gain)}, below the ${fmtL(S.target, x.gain)} target.`
+        });
     });
-    labelsEl.querySelectorAll(".tag").forEach((d) => {
-      if (!seen.has(d.dataset.id)) d.remove();
+    w.push(...stats.warn);
+    return w;
+  }
+  function copyReport() {
+    const lines = [
+      `BEAMERBUDDY PLAN: ${S.name}`,
+      `Venue: ${venueText()}`,
+      `Ambient ${S.ambient} lx · derate ${S.derate}% · target ${S.target} nits`,
+      "",
+      "SCREENS"
+    ];
+    S.screens.forEach((x) => {
+      const st = stats.scr[x.id];
+      if (st)
+        lines.push(
+          `- ${x.name}: ${fmtLen(x.w, 2)} × ${fmtLen(x.h, 2)}${x.type === "curved" ? ` ${x.convex ? "convex" : "curved"}${{ h: "", v: " top–bottom", both: " dish" }[bendOf(x)]} R ${fmtLen(x.R)}` : ""}, gain ${x.gain}; coverage ${pct(st.cov)}, avg ${fmtL(st.avg, x.gain)}, min ${fmtL(st.mn, x.gain)}, max ${fmtL(st.mx, x.gain)}, overlap ${pct(st.ov)}, shadowed ${pct(st.shd)}`
+        );
     });
-  }
-
-  // src/core/suggest.js
-  var SUG_TOL = 0.01;
-  function reaches(r, need) {
-    return need >= r[0] * (1 - SUG_TOL) && need <= r[1] * (1 + SUG_TOL);
-  }
-  function throwNeeded(m, contentAspect, chordW, chordH, dist) {
-    const chipAspect = m.rw / m.rh, aspect = contentAspect || chipAspect;
-    const widthShare = aspect >= chipAspect ? 1 : aspect / chipAspect, heightShare = aspect >= chipAspect ? 1 / aspect : 1 / chipAspect;
-    return dist / Math.max(chordW / widthShare, chordH / heightShare);
-  }
-  function lumensNeeded(target2, chordW, chordH, gain, derate, m, contentAspect) {
-    const chipAspect = m.rw / m.rh, aspect = contentAspect || chipAspect, contentShareOfChip = aspect >= chipAspect ? chipAspect / aspect : aspect / chipAspect;
-    return target2 * PI * chordW * chordH / (gain || 1) / (derate / 100) / contentShareOfChip;
-  }
-  function lensFit({ m, own, need, dist, models, needForBody, lensesForBody, rangeFor }) {
-    const fits = own.filter((o) => reaches(o.r, need));
-    if (fits.length) return { fits, near: null, k: dist / need, alt: [] };
-    const k = dist / need;
-    let near = null, nd = Infinity;
-    for (const o of own) {
-      const g = need < o.r[0] ? o.r[0] / need : need / o.r[1];
-      if (g < nd) {
-        nd = g;
-        near = o;
-      }
-    }
-    const lm0 = +m.lm || 1;
-    const alt = [];
-    for (const [lo, hi] of [
-      [0.7, 1.45],
-      [0.5, 2]
-    ]) {
-      alt.length = 0;
-      for (const c of models) {
-        if (c.custom || c.id === m.id || c.lm < lm0 * lo || c.lm > lm0 * hi) continue;
-        const nc = needForBody(c);
-        let best = null, bs = Infinity;
-        for (const l of lensesForBody(c)) {
-          if (l.custom || l.user) continue;
-          const r = rangeFor(l, c);
-          if (!reaches(r, nc)) continue;
-          const sc = Math.abs(nc - (r[0] + r[1]) / 2) / ((r[1] - r[0]) / 2 + 0.05);
-          if (sc < bs) {
-            bs = sc;
-            best = { l, r };
-          }
-        }
-        if (best) alt.push({ c, ...best, d: Math.abs(Math.log(c.lm / lm0)) + (c.mfr === m.mfr ? 0 : 0.05) });
-      }
-      if (alt.length >= 3) break;
-    }
-    alt.sort((a, b) => a.d - b.d);
-    return { fits, near, k, alt };
-  }
-  function pickWithAlternatives(list) {
-    if (!list.length) return [];
-    const res = [list[0]], seen = /* @__PURE__ */ new Set([list[0].m.mfr]);
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!seen.has(c.m.mfr)) {
-        res.push(c);
-        seen.add(c.m.mfr);
-      }
-    }
-    for (const c of list) {
-      if (res.length >= 4) break;
-      if (!res.includes(c) && res.every((x) => x.m.series !== c.m.series || x.m.mfr !== c.m.mfr)) res.push(c);
-    }
-    return res;
-  }
-
-  // src/core/stats.js
-  function contentWidthPx(q) {
-    const ca = q.Wc / q.Hc;
-    return ca >= q.asp - 1e-6 ? q.m.rw : Math.round(q.m.rh * ca);
-  }
-  function kitName(q) {
-    return q.m.custom ? q.m.name : `${q.m.mfr} ${q.m.name}`;
-  }
-  function planMetrics(plan, stats2, ws) {
-    const kit = {};
-    let lm = 0, pix = null, cost = 0, costN = 0;
-    plan.projectors.forEach((p) => {
-      if (p.cost != null) {
-        cost += +p.cost;
-        costN++;
-      }
-      const st = stats2.proj[p.id];
-      if (!st || !st.q.on) return;
+    lines.push("", "PROJECTORS");
+    S.projectors.forEach((p) => {
+      const st = stats.proj[p.id];
+      if (!st) return;
       const q = st.q;
-      kit[kitName(q)] = (kit[kitName(q)] || 0) + 1;
-      lm += q.lm;
-      if (st.dist && st.tgt) {
-        const sz = q.Wc * st.dist / contentWidthPx(q);
-        pix = Math.max(pix || 0, sz);
-      }
+      lines.push(
+        `- ${p.name}: ${q.m.mfr} ${q.m.name}, ${q.lens.name} at ${q.tr.toFixed(2)}:1; position X ${fmtLen(p.x)} Z ${fmtLen(p.z)} H ${fmtLen(p.h)} yaw ${p.yaw}° pitch ${p.pitch}°; throw ${fmtLen(st.dist)}; lands on ${st.tgt ? st.tgt.label : "nothing"}`
+      );
     });
-    plan.screens.forEach((x) => {
-      if (x.cost != null) {
-        cost += +x.cost;
-        costN++;
-      }
+    if (S.guides.length) {
+      lines.push("", "GUIDES");
+      S.guides.forEach((g) => lines.push(`- ${g.name}: ${RUN_NAME[g.run]}, ${guideText(g)}`));
+    }
+    if (S.measures.length) {
+      lines.push("", "MEASUREMENTS");
+      S.measures.forEach((m) => {
+        const a = endPos(m.a), b = endPos(m.b);
+        if (a && b) {
+          const q = measInfo(a, b);
+          lines.push(
+            `- ${endName(m.a)} to ${endName(m.b)}: ${fmtLen(q.tot)} (along floor ${fmtLen(q.plan)}, height ${fmtLen(q.rise)})`
+          );
+        }
+      });
+    }
+    lines.push("", "WARNINGS");
+    allWarnings().forEach((w) => lines.push("- " + w.t));
+    copyText(lines.join("\n"));
+  }
+
+  // src/ui/readouts.js
+  function setRO(k, html) {
+    document.querySelectorAll(`[data-ro="${k}"]`).forEach((e) => e.innerHTML = html);
+  }
+  function shiftState(p) {
+    const ss = shiftSpec(modelOf2(p), lensOf2(p));
+    if (!ss || ss.fixed) return null;
+    const u = shiftUse(ss, p.shiftV, p.shiftH);
+    return { ss, ...u, max: u.f >= 0.995, over: u.f > 1.005 };
+  }
+  var pctS = (v) => (v > 0 ? "+" : "") + +(+v).toFixed(1) + "%";
+  function shiftMsg(p, st) {
+    const { ss } = st, ax = [];
+    if (ss.env === "diamond" && st.fv > 0 && st.fh > 0)
+      return `${esc(p.name)}: V ${pctS(p.shiftV)} with H ${pctS(p.shiftH)} ${st.over ? "is past" : "uses all of"} this lens’s combined shift range`;
+    if (st.fv >= 0.995) ax.push(`V ${pctS(p.shiftV)} (range ${pctS(ss.v[0])} to ${pctS(ss.v[1])})`);
+    if (st.fh >= 0.995) ax.push(`H ${pctS(p.shiftH)} (range ${hRange(ss)})`);
+    if (!ax.length)
+      return `${esc(p.name)}: V ${pctS(p.shiftV)} with H ${pctS(p.shiftH)} ${st.over ? "pushes" : "puts"} the image corners ${st.over ? "outside" : "at the edge of"} the lens’s image circle`;
+    return `${esc(p.name)}: ${st.over ? "past the limit" : "at the limit"}, ${ax.join(" and ")}`;
+  }
+  var shiftFlash = false;
+  function flashShift() {
+    shiftFlash = true;
+  }
+  function updateShiftAlert() {
+    const box = $("#shiftAlert");
+    const hits = [];
+    S.projectors.forEach((p) => {
+      const st = shiftState(p), hit = (a) => !!st && st.max && (st.ss.env === "diamond" ? a > 0 : a >= 0.995 || st.fc >= 0.995 && a > 0);
+      if (st && st.max) hits.push({ p, st });
+      const fv = $("#f-" + p.id + "-shiftV"), fh = $("#f-" + p.id + "-shiftH");
+      if (fv) fv.classList.toggle("atmax", hit(st && st.fv));
+      if (fh) fh.classList.toggle("atmax", hit(st && st.fh));
     });
-    const scr = plan.screens.map((x) => ({ x, st: stats2.scr[x.id] })).filter((o) => o.st), lit = scr.filter((o) => o.st.cov > 0);
-    const dim = lit.length ? lit.reduce((a, b) => b.st.avg < a.st.avg ? b : a) : null;
-    return {
-      kit: Object.entries(kit).map(([k, n]) => `${n} × ${k}`),
-      lm,
-      pix,
-      target: plan.target,
-      dim: dim ? { avg: dim.st.avg, gain: dim.x.gain, name: dim.x.name } : null,
-      cov: scr.length ? Math.min(...scr.map((o) => o.st.cov)) : null,
-      uni: lit.length ? Math.min(...lit.map((o) => o.st.mx > 0 ? o.st.mn / o.st.mx : 0)) : null,
-      con: lit.length ? Math.min(1e6, ...lit.map((o) => o.st.contrast)) : null,
-      shd: scr.length ? Math.max(...scr.map((o) => o.st.shd)) : null,
-      bad: ws.filter((w) => w.lvl === "bad").length,
-      warn: ws.filter((w) => w.lvl === "warn").length,
-      cost: costN ? cost : null
+    box.hidden = !hits.length;
+    box.classList.toggle(
+      "over",
+      hits.some((x) => x.st.over)
+    );
+    if (hits.length)
+      box.innerHTML = `<div><b>${hits.some((x) => x.st.over) ? "Beyond lens shift range" : "Max lens shift"}</b></div>` + hits.slice(0, 3).map((x) => `<div>${shiftMsg(x.p, x.st)}</div>`).join("") + (hits.length > 3 ? `<div>+ ${hits.length - 3} more projectors</div>` : "");
+    if (shiftFlash) {
+      shiftFlash = false;
+      if (hits.length) {
+        box.classList.remove("flash");
+        void box.offsetWidth;
+        box.classList.add("flash");
+      }
+    }
+  }
+  function shiftMeter(p) {
+    const st = shiftState(p);
+    if (!st) return "";
+    const row = (t, f, val) => {
+      const w = Math.min(1, isFinite(f) ? f : 1), c = f > 1.005 ? "bad" : f >= 0.995 ? "warn" : "";
+      return `<span>${t}</span><i><b class="${c}" style="width:${(w * 100).toFixed(0)}%"></b></i><em>${isFinite(f) ? Math.round(f * 100) : "—"}%${f >= 0.995 ? " · max" : ""}</em>`;
     };
+    return st.ss.env === "diamond" && st.ss.h ? row("Shift used (V + H)", st.f) : row("V shift used", st.fv) + (st.ss.h ? row("H shift used", st.fh) : "") + (st.ss.circ && st.ss.h ? row("Image circle used", st.fc) : "");
+  }
+  function updateReadouts() {
+    updateShiftAlert();
+    S.projectors.forEach((p2) => {
+      const st = stats.proj[p2.id];
+      if (!st) return;
+      setRO(
+        "plist-" + p2.id,
+        st.tgt ? `${fmtL(st.avg, st.tgt.gain)}<br>${st.q.tr.toFixed(2)}:1` : `${st.q.tr.toFixed(2)}:1`
+      );
+    });
+    S.screens.forEach((x2) => {
+      const st = stats.scr[x2.id];
+      if (!st) return;
+      setRO("slist-" + x2.id, `${fmtL(st.avg, x2.gain)}<br>${pct(st.cov)} lit`);
+    });
+    S.people.forEach((h, i) => {
+      if (crowdOf(h)) return;
+      let n = 0;
+      S.screens.forEach((x2) => {
+        const st = stats.scr[x2.id];
+        if (st && st.shadowBy && st.shadowBy[i] > 0) n++;
+      });
+      const inBeam = stats.warn.some((w) => w.t.startsWith(personLabel(h, i) + " "));
+      setRO(
+        "hlist-" + h.id,
+        (n ? `<span class="bad">shadow ×${n}</span>` : '<span class="ok">clear</span>') + (inBeam ? '<br><span class="bad">in beam</span>' : "")
+      );
+    });
+    if (S.mode === "theatre") {
+      const g = thG();
+      setRO("rake", `${(g.rake * 100).toFixed(1)}% · rises ${fmtLen(g.rake * S.th.houseL, 2)}`);
+    }
+    if (S.mode === "model") {
+      const M = S.model;
+      setRO(
+        "modelinfo",
+        MODELGEO ? `<dt>File</dt><dd>${esc(M.name)}</dd><dt>Size (W × H × D)</dt><dd>${fmtLen(MODELGEO.size[0], 2)} × ${fmtLen(MODELGEO.size[1], 2)} × ${fmtLen(MODELGEO.size[2], 2)}</dd><dt>Faces</dt><dd>${MODELGEO.count.toLocaleString()}</dd><dt>Named surfaces</dt><dd>${MODELGEO.names.length}</dd><dt>Sample spacing</dt><dd>${MODELGEO.target ? fmtLen(MODELGEO.target, 2) : "—"}</dd>` : `<dt>Status</dt><dd>${esc(MODELMSG || "No model imported yet")}</dd>`
+      );
+      setRO("cutro", +M.cut >= 0.999 ? "off" : MODELGEO ? "above " + fmtLen(MODELGEO.size[1] * M.cut, 2) : "");
+    }
+    setRO("grade", `${(slope() * 100).toFixed(1)}% · ${(Math.atan(slope()) / D2R).toFixed(1)}°`);
+    setRO("targetfl", `${(S.target / NITS_PER_FL).toFixed(1)} fL`);
+    const p = S.sel && S.sel.kind === "proj" && S.projectors.find((x2) => x2.id === S.sel.id);
+    if (p && stats.proj[p.id]) setRO("ksro", ksReadout(stats.proj[p.id].q));
+    if (p)
+      setRO(
+        "pdim",
+        dimsFor({ id: p.id, pos: projCenter(p) }, true).map((d) => `<dt>${esc(d.row[0])}</dt><dd>${d.row[1]}</dd>`).join("")
+      );
+    if (p && stats.proj[p.id]) {
+      const st = stats.proj[p.id], q = st.q;
+      const d = st.dist;
+      setRO("tr", `${q.tr.toFixed(2)}:1 (${q.a}–${q.b})`);
+      const s = targetScreen(p);
+      let fitTxt = "";
+      if (s) {
+        const kw = q.Wc / q.W1, kh = q.Hc / q.W1;
+        const qf = Math.max(chordOf(s) / kw, chordHOf(s) / kh);
+        fitTxt = `<dt>To fill ${esc(s.name)}</dt><dd>${fmtLen(q.a * qf)} – ${fmtLen(q.b * qf)} throw</dd>`;
+      }
+      setRO(
+        "pread",
+        `<dt>Throw distance</dt><dd>${fmtLen(d)}</dd><dt>Image at throw</dt><dd>${d ? fmtLen(q.Wc * d) + " × " + fmtLen(q.Hc * d) : "—"}</dd><dt>Image diagonal</dt><dd>${d ? fmtLen(Math.hypot(q.Wc, q.Hc) * d) : "—"}</dd><dt>Effective lumens</dt><dd>${Math.round(q.lm).toLocaleString()} lm</dd><dt>Lumens on content</dt><dd>${Math.round(q.lmContent).toLocaleString()} lm</dd><dt>Lands on</dt><dd>${st.tgt ? esc(st.tgt.label) : "nothing"}</dd><dt>Average on it</dt><dd>${st.tgt ? fmtL(st.avg, st.tgt.gain) : "—"}</dd><dt>Off-axis angle</dt><dd>${st.keystone != null ? st.keystone.toFixed(1) + "°" : "—"}</dd>${fitTxt}`
+      );
+      {
+        const lf = q.lens.lm || 1;
+        const parts = [`× ${S.derate}% lumen derate (Venue → Light & planning) for ageing and real-world output`];
+        if (lf !== 1) parts.push(`× ${Math.round(lf * 100)}% for this lens`);
+        if (+p.out !== 100) parts.push(`× ${p.out}% light output`);
+        setRO(
+          "plm",
+          `Brightness is calculated from ${Math.round(q.lm).toLocaleString()} lm, not the ${(+q.m.lm).toLocaleString()} lm spec: ${parts.join(", ")}.`
+        );
+      }
+      setRO("pshift", shiftMeter(p));
+      setRO("pverdict", projVerdict(p));
+      const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(" " + p.name + " ")));
+      setRO("pwarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
+      if (s) setRO("psug", lensSuggest(p, s));
+      else setRO("psug", "");
+    }
+    const x = S.sel && S.sel.kind === "scr" && S.screens.find((a) => a.id === S.sel.id);
+    if (x && stats.scr[x.id]) {
+      const st = stats.scr[x.id];
+      const u = st.mx > 0 ? st.mn / st.mx : 0;
+      setRO(
+        "arc",
+        {
+          h: `${(arcOf(x) / D2R).toFixed(0)}° arc`,
+          v: `${(arcVOf(x) / D2R).toFixed(0)}° arc, top to bottom`,
+          both: `${(arcOf(x) / D2R).toFixed(0)}° across × ${(arcVOf(x) / D2R).toFixed(0)}° up`
+        }[bendOf(x)] || ""
+      );
+      const hitters = S.projectors.filter((p2) => {
+        const sp = stats.proj[p2.id];
+        return sp && sp.tgt && sp.tgt.key === "scr:" + x.id;
+      }).map((p2) => p2.name);
+      setRO(
+        "sread",
+        `<dt>Area</dt><dd>${S.units === "ft" ? (x.w * x.h * FT * FT).toFixed(1) + " ft²" : (x.w * x.h).toFixed(1) + " m²"}</dd><dt>Chord width</dt><dd>${fmtLen(chordOf(x))}</dd>${arcVOf(x) ? `<dt>Chord height</dt><dd>${fmtLen(chordHOf(x))}</dd>` : ""}<dt>Covered</dt><dd>${pct(st.cov)}</dd><dt>Average</dt><dd>${fmtL(st.avg, x.gain)}</dd><dt>Min – max</dt><dd>${fmtL(st.mn, x.gain)} – ${fmtL(st.mx, x.gain)}</dd><dt>Uniformity</dt><dd>${pct(u)}</dd><dt>Blend overlap</dt><dd>${pct(st.ov)}</dd><dt>Shadowed by people</dt><dd>${pct(st.shd)}</dd><dt>Contrast at ${S.ambient} lx</dt><dd>${isFinite(st.contrast) ? st.contrast.toFixed(0) + ":1" : "∞"}</dd><dt>Aimed here</dt><dd>${hitters.length ? esc(hitters.join(", ")) : "—"}</dd>`
+      );
+      const ws = shadowGroups(st).map((g) => ({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
+      const ww = wallWarning(x, "scr");
+      if (ww) ws.unshift({ lvl: "warn", t: ww });
+      if (st.cov > 0 && st.avg < S.target * 0.7)
+        ws.push({ lvl: "warn", t: `Below the ${fmtL(S.target, x.gain)} target.` });
+      else if (st.cov > 0)
+        ws.push({ lvl: "ok", t: `Average is ${(st.avg / S.target * 100).toFixed(0)}% of the target.` });
+      setRO("sverdict", screenVerdict(x));
+      setRO("swarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
+    }
+    if (tab === "ppl") {
+      const ws = [];
+      S.screens.forEach((x2) => {
+        const st = stats.scr[x2.id];
+        if (st) shadowGroups(st).forEach((g) => ws.push({ lvl: "bad", t: shadowText(g, x2, st.sf.N) }));
+      });
+      stats.warn.forEach((w) => ws.push(w));
+      setRO(
+        "pplsum",
+        ws.length ? ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") : S.people.length ? '<li class="ok">Nobody blocks a beam or stands in one.</li>' : ""
+      );
+    }
+    if (tab === "rep") buildReportTables();
+    $("#perf").textContent = `${surfaces.reduce((a, s) => a + s.N, 0).toLocaleString()} sample points · ${stats.ms ? stats.ms.toFixed(0) : 0} ms`;
+  }
+
+  // src/ui/help.js
+  var helpPop;
+  function initHelp() {
+    helpPop = el("div", "helppop");
+    helpPop.hidden = true;
+    helpPop.setAttribute("role", "dialog");
+    document.body.append(helpPop);
+    document.addEventListener("click", (e) => {
+      if (helpFor && !helpPop.contains(e.target)) closeHelp();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && helpFor) closeHelp();
+    });
+    window.addEventListener("resize", closeHelp);
+    document.addEventListener("scroll", closeHelp, true);
+  }
+  var u1 = () => S.units === "ft" ? "3 ft" : "1 m";
+  var u15 = () => S.units === "ft" ? "4.5 ft" : "1.5 m";
+  var HELP = {
+    lumens: {
+      t: "Lumens",
+      d: () => "How much light the projector puts out in total. More lumens let you make a bigger image, or keep it bright in a room with some light. Doubling the image width needs about four times the lumens."
+    },
+    nits: {
+      t: "Brightness on the image (nits, fL, lux)",
+      d: () => "Nits (and foot-lamberts) are how bright the image looks to a visitor. Lux is how much light lands on the surface. A cinema is around 50 nits, a dim gallery projection 100–150, a lit lobby needs 300 or more."
+    },
+    target: {
+      t: "Target brightness",
+      d: () => "How bright you want the image to look. The heatmap and the warnings compare every point against it. Darker rooms need a lower target: 60–120 nits in blackout or a dim gallery, 300+ with room light."
+    },
+    ambient: {
+      t: "Room light (ambient)",
+      d: () => "Light in the room that isn’t from the projector: spotlights, exit signs, daylight. It doesn’t make the image dimmer, but it lifts the blacks to grey, so the image looks washed out. Less room light = more contrast."
+    },
+    derate: {
+      t: "Lumen derate",
+      d: () => "Projectors rarely reach their spec-sheet lumens once colour is calibrated and the lamp or laser ages. The derate scales every projector down to a realistic figure; 80–85% is a common planning number."
+    },
+    uniformity: {
+      t: "Uniformity",
+      d: () => "Images are brighter in the middle than at the corners. 90% means the corners get about 90% of the centre’s light."
+    },
+    gain: {
+      t: "Surface gain",
+      d: () => "How much light a surface reflects back toward the audience, compared with a matte white screen (1.0). White paint is about 0.8–0.9, grey 0.3–0.5, black about 0.05. Higher gain looks brighter."
+    },
+    contrast: {
+      t: "Contrast",
+      d: () => "How much brighter the image’s whites are than the room-lit blacks. Over 50:1 looks rich; under 10:1 looks washed out."
+    },
+    throw: {
+      t: "Throw ratio and zoom",
+      d: () => `How far back the projector stands for each unit of image width. A 1.5:1 lens needs to be ${u15()} back for every ${u1()} of image width. A zoom lens covers a range, and the slider picks a point in it.`
+    },
+    shift: {
+      t: "Lens shift",
+      d: () => "Slides the picture up, down or sideways without tilting the projector, so the image stays rectangular. V is up/down in % of image height, H is sideways in % of image width. Every lens has a limit; the app warns when you reach it."
+    },
+    offset: {
+      t: "Fixed lens offset",
+      d: () => "Some projectors (especially short-throw ones) can’t shift: their image always sits a set amount above the lens. They’re installed level, at the height that offset needs."
+    },
+    mount: {
+      t: "Mounting",
+      d: () => "How the projector is installed: upright on a table, upside down from the ceiling, or on its side for a tall (portrait) image. Not every model can do every mount; the list greys out the ones it can’t."
+    },
+    output: {
+      t: "Light output",
+      d: () => "Runs the projector below full power (eco mode, or dimmed to match another projector). 100% is full brightness."
+    },
+    keystone: {
+      t: "Off-axis and keystone",
+      d: () => 'When a projector isn’t square to the surface the picture becomes a trapezoid ("keystone") and one side is dimmer. Small angles can be corrected digitally; big ones lose resolution and brightness.'
+    },
+    content: {
+      t: "Content aspect",
+      d: () => "The shape of your artwork. If it doesn’t match the projector’s chip, the picture uses part of the frame (with black bars) and the rest of the light is wasted."
+    },
+    edges: {
+      t: "Image edges",
+      d: () => "Shows where each projector’s picture lands, outlined in its colour, so you can see coverage and gaps at a glance."
+    },
+    blend: {
+      t: "Overlap and blending",
+      d: () => "Where two projectors overlap, their light adds up. Media servers fade each edge so the join is invisible; the overlap view shows where that happens."
+    },
+    shadow: {
+      t: "Shadows",
+      d: () => "People and objects between a projector and the image block the light. The app checks every person and instrument you place and darkens the patches they shadow."
+    },
+    quality: {
+      t: "Resolution (sample density)",
+      d: () => "How finely the app measures light across surfaces. Fine is more accurate; Draft is faster on slow computers. It doesn’t change the projector."
+    },
+    guides: {
+      t: "Guides",
+      d: () => "Dotted lines on the floor at set distances from the walls, like tape on the floor of the space. Dragged objects snap onto them."
+    },
+    heat: {
+      t: "Reading the heatmap",
+      d: () => "Colours show how bright each spot looks: dark purple is dim, orange to pale yellow is bright. The ▼ on the scale marks your target; you want the image at or a little above it, and as even as possible."
+    }
+  };
+  var HELP_BY_LABEL = [
+    [/^Lumens/, "lumens"],
+    [/^Target \(nits\)/, "target"],
+    [/^Ambient/, "ambient"],
+    [/^Lumen derate/, "derate"],
+    [/^Uniformity/, "uniformity"],
+    [/gain$/i, "gain"],
+    [/^Zoom/, "throw"],
+    [/^Lens shift/, "shift"],
+    [/^Mounting$/, "mount"],
+    [/^Light output/, "output"],
+    [/^Content aspect/, "content"],
+    [/^Resolution/, "quality"]
+  ];
+  var helpFor = null;
+  function closeHelp() {
+    helpPop.hidden = true;
+    if (helpFor) helpFor.setAttribute("aria-expanded", "false");
+    helpFor = null;
+  }
+  function help(key) {
+    const b = el("button", "helpbtn", "?");
+    b.type = "button";
+    b.setAttribute("aria-label", "What is " + HELP[key].t + "?");
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (helpFor === b) {
+        closeHelp();
+        return;
+      }
+      closeHelp();
+      const h = HELP[key];
+      helpPop.innerHTML = `<b>${esc(h.t)}</b><p>${esc(h.d())}</p>`;
+      helpPop.hidden = false;
+      helpFor = b;
+      b.setAttribute("aria-expanded", "true");
+      const r = b.getBoundingClientRect(), w = Math.min(300, innerWidth - 24);
+      helpPop.style.width = w + "px";
+      helpPop.style.left = clamp(r.left - w / 2 + r.width / 2, 12, innerWidth - w - 12) + "px";
+      const below = r.bottom + 8, ph = helpPop.offsetHeight;
+      helpPop.style.top = (below + ph > innerHeight - 8 ? Math.max(8, r.top - ph - 8) : below) + "px";
+    });
+    return b;
+  }
+  function projVerdict(p) {
+    const st = stats.proj[p.id];
+    if (!st) return "";
+    if (!st.q.on) return '<span class="muted">Switched off.</span>';
+    if (!st.tgt) return '<span class="bad">Not hitting a surface yet.</span> Use “Aim at target”.';
+    const k = st.avg / S.target, b = k >= 1 ? `<span class="ok">Bright enough</span>${k > 1.6 ? " with plenty to spare" : k > 1.15 ? " with some headroom" : ""}` : k >= 0.8 ? `<span class="warn">A little dim</span>, about ${Math.round((1 - k) * 100)}% under the target` : `<span class="bad">Too dim for this light</span>, about ${Math.round((1 - k) * 100)}% under the target`;
+    const ang = st.keystone == null ? "" : st.keystone <= 8 ? "square to the surface" : st.keystone <= 20 ? "a little angled to the surface" : '<span class="warn">strongly angled</span>: the image will be keystoned';
+    const sh = shiftState(p), bits = [b, ang];
+    if (sh && sh.max) bits.push('<span class="warn">at the limit of its lens shift</span>');
+    if (projWarnings(p).some((w) => w.lvl === "bad")) bits.push('<span class="bad">see the warnings below</span>');
+    return bits.filter(Boolean).join(" · ") + ".";
+  }
+  function screenVerdict(x) {
+    const st = stats.scr[x.id];
+    if (!st) return "";
+    if (!st.cov) return '<span class="warn">No projection reaches it yet.</span>';
+    const k = st.avg / S.target, u = st.mn > 0 ? st.mx / st.mn : Infinity;
+    const b = k >= 1 ? '<span class="ok">Bright enough</span>' : k >= 0.8 ? '<span class="warn">A little dim</span>' : '<span class="bad">Too dim</span>';
+    const ev = u <= 1.6 ? "evenly lit" : u <= 3 ? "a little uneven" : `<span class="warn">patchy</span>: the brightest spot is ${isFinite(u) ? u.toFixed(0) + "×" : "far brighter than"} the dimmest`;
+    const cov = st.cov >= 0.98 ? "fully covered" : `<span class="warn">${pct(1 - st.cov)} not covered</span>`;
+    return `${b}, ${ev}, ${cov}${st.shd > 1e-3 ? ', <span class="warn">with shadows on it</span>' : ""}.`;
   }
 
   // src/ui/legend.js
@@ -12356,8 +12979,8 @@ textarea.notes {
         const fl = el("label", "fld");
         fl.append(el("span", "", "Open a plan file"), fi);
         b.append(r, fl);
-        const r2 = el("div", "row");
-        r2.append(
+        const r22 = el("div", "row");
+        r22.append(
           btn(
             "Start empty room",
             () => {
@@ -12369,7 +12992,7 @@ textarea.notes {
             "btn sm danger"
           )
         );
-        b.append(r2);
+        b.append(r22);
       })
     );
     $("#resetBtn").addEventListener(
@@ -13147,12 +13770,12 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
         fld(
           "Native W × H px",
           (() => {
-            const r2 = el("div", "row");
-            r2.style.flexWrap = "nowrap";
+            const r3 = el("div", "row");
+            r3.style.flexWrap = "nowrap";
             const a = num(p, "cRw", { kind: "n", min: 100, max: 2e4 });
             const b = num(p, "cRh", { kind: "n", min: 100, max: 2e4 });
-            r2.append(a, b);
-            return r2;
+            r3.append(a, b);
+            return r3;
           })()
         )
       );
@@ -13448,23 +14071,23 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     const ct = sec("Artwork");
     const im = p.img, ci = im && IMGS[im.key];
     if (im) {
-      const r2 = el("div", "row");
-      r2.style.flexWrap = "nowrap";
+      const r22 = el("div", "row");
+      r22.style.flexWrap = "nowrap";
       if (ci) {
         const t = el("img");
         t.src = ci.thumb;
         t.alt = "";
         t.style.cssText = "width:96px;height:auto;border:1px solid var(--line);border-radius:4px";
-        r2.append(t);
+        r22.append(t);
       }
-      r2.append(
+      r22.append(
         el(
           "div",
           "note",
           `${esc(im.name)} · ${im.w} × ${im.h} px${ci === false ? " · <b>not in this browser</b>, choose it again" : ci === null ? " · loading…" : ""}`
         )
       );
-      ct.append(r2);
+      ct.append(r22);
     }
     const fi = el("input");
     fi.type = "file";
@@ -13690,619 +14313,256 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
     return lensPos(p).addScaledVector(projBasis(p).f, -projBody(p)[2] / 2);
   }
 
-  // src/ui/panels/report.js
-  function renderReport() {
-    renderOptions();
-    renderProposal();
-    const s = sec("Screens", [btn("Copy report", copyReport)]);
-    const w = el("div", "tblwrap");
-    w.dataset.ro = "rscr";
-    s.append(w);
-    panel.append(s);
-    const s2 = sec("Projectors");
-    const w2 = el("div", "tblwrap");
-    w2.dataset.ro = "rproj";
-    s2.append(w2);
-    panel.append(s2);
-    if (S.guides.length) {
-      const sg = sec("Guides");
-      const wg = el("div", "tblwrap");
-      wg.innerHTML = `<table><thead><tr><th>Guide</th><th>Runs</th><th>Position</th></tr></thead><tbody>${S.guides.map((g) => `<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(g.color)};margin-right:6px"></span>${esc(g.name)}</td><td>${RUN_NAME[g.run]}</td><td>${esc(guideText(g))}</td></tr>`).join("")}</tbody></table>`;
-      sg.append(wg);
-      panel.append(sg);
-    }
-    if (S.measures.length) {
-      const sm = sec("Measurements", [
-        btn(
-          "Clear all",
-          () => {
-            S.measures = [];
-            save();
-            render();
-          },
-          "btn sm danger"
-        )
-      ]);
-      const wm = el("div", "tblwrap");
-      wm.innerHTML = `<table><thead><tr><th>From</th><th>To</th><th>Distance</th><th>Along floor</th><th>Height</th></tr></thead><tbody>${S.measures.map((m) => {
-        const a = endPos(m.a), b = endPos(m.b);
-        if (!a || !b) return "";
-        const q = measInfo(a, b);
-        return `<tr><td>${esc(endName(m.a))}</td><td>${esc(endName(m.b))}</td><td class="n">${fmtLen(q.tot)}</td><td class="n">${fmtLen(q.plan)}</td><td class="n">${fmtLen(q.rise)}</td></tr>`;
-      }).join("")}</tbody></table>`;
-      sm.append(wm);
-      panel.append(sm);
-    }
-    const s3 = sec("Warnings");
-    const w3 = el("ul", "msgs");
-    w3.dataset.ro = "rwarn";
-    s3.append(w3);
-    panel.append(s3);
-    const s4 = sec("How the numbers are made");
-    s4.append(
-      el(
-        "p",
-        "note",
-        `Each surface point receives E = (lumens ÷ image area at 1 m) × cos(incidence) ÷ (axial distance² × cos(off-axis angle)), summed over every projector that reaches it without being blocked by a screen or a person. Luminance = E × gain ÷ π (nits); 1 fL = 3.426 nits. Lumens are spec values × lens factor × output % × derate. Contrast is (projected + ambient) ÷ ambient luminance. These are planning estimates: confirm lens choice and shift range with the Christie and Barco lens calculators before ordering.`
-      )
+  // src/ui/handles.js
+  var MISS = 10;
+  var DOT_R = 14;
+  var LABEL = "Aim: drag where the picture's centre should land";
+  var FAR = "Can't aim that far with this lens shift";
+  var handleDrag = null;
+  var dot;
+  var xy = null;
+  var cache = {};
+  var missAt = /* @__PURE__ */ new Map();
+  function initHandles() {
+    const layer = $("#handles");
+    dot = el("button", "aimdot");
+    dot.type = "button";
+    dot.hidden = true;
+    dot.setAttribute("aria-label", LABEL);
+    dot.title = LABEL;
+    layer.append(dot);
+    dot.addEventListener("pointerdown", grab);
+    dot.addEventListener("pointermove", move);
+    dot.addEventListener("pointerup", () => release(false));
+    dot.addEventListener("pointercancel", () => release(true));
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!handleDrag || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        release(true);
+      },
+      true
     );
-    panel.append(s4);
   }
-  function buildReportTables() {
-    const rs = document.querySelector('[data-ro="rscr"]');
-    if (rs) {
-      let h = `<table><thead><tr><th>Screen</th><th>Coverage</th><th>Average</th><th>Min–max</th><th>Uniformity</th><th>Blend overlap</th><th>Shadowed</th><th>Contrast</th><th>vs target</th></tr></thead><tbody>`;
-      S.screens.forEach((x) => {
-        const st = stats.scr[x.id];
-        if (!st) return;
-        const u = st.mx > 0 ? st.mn / st.mx : 0;
-        const rating = st.avg >= S.target ? '<span class="pill ok">Meets</span>' : st.avg >= S.target * 0.7 ? '<span class="pill warn">Close</span>' : '<span class="pill bad">Low</span>';
-        h += `<tr><td>${esc(x.name)}</td><td class="n">${pct(st.cov)}</td><td class="n">${fmtL(st.avg, x.gain)}</td><td class="n">${fmtL(st.mn, x.gain)} – ${fmtL(st.mx, x.gain)}</td><td class="n">${pct(u)}</td><td class="n">${pct(st.ov)}</td><td class="n">${st.shd > 0 ? `<span class="bad">${pct(st.shd)}</span>` : "0%"}</td><td class="n">${isFinite(st.contrast) ? st.contrast.toFixed(0) + ":1" : "∞"}</td><td>${st.cov ? rating : '<span class="pill bad">Unlit</span>'}</td></tr>`;
-      });
-      if (!S.screens.length) h += `<tr><td colspan="9">No screens in this plan.</td></tr>`;
-      rs.innerHTML = h + "</tbody></table>";
-    }
-    const rp = document.querySelector('[data-ro="rproj"]');
-    if (rp) {
-      let h = `<table><thead><tr><th>Projector</th><th>Model</th><th>Lens · TR</th><th>Lumens used</th><th>Throw</th><th>Image W × H</th><th>Lands on</th><th>Avg on target</th><th>Off-axis</th><th>Keystone</th></tr></thead><tbody>`;
-      S.projectors.forEach((p) => {
-        const st = stats.proj[p.id];
-        if (!st) return;
-        const q = st.q;
-        const d = st.dist;
-        h += `<tr><td><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px"></span>${esc(p.name)}</td><td>${esc(q.m.name)}</td><td>${esc(q.lens.name.split(" (")[0])} · <span class="mono">${q.tr.toFixed(2)}:1</span></td><td class="n">${Math.round(q.lmContent).toLocaleString()}</td><td class="n">${fmtLen(d)}</td><td class="n">${d ? fmtLen(q.Wc * d, 1) + " × " + fmtLen(q.Hc * d, 1) : "—"}</td><td>${st.tgt ? esc(st.tgt.label) : "nothing"}</td><td class="n">${st.tgt ? fmtL(st.avg, st.tgt.gain) : "—"}</td><td class="n">${st.keystone != null ? st.keystone.toFixed(0) + "°" : "—"}</td><td>${((k) => !k || !k.on ? k && k.spec ? "off" : "off · not on file" : k.state === "ok" ? `on · ${pct(k.use)} of chip` : k.state === "capped" ? "partial" : "not applied")(q.ks)}</td></tr>`;
-      });
-      if (!S.projectors.length) h += `<tr><td colspan="10">No projectors in this plan.</td></tr>`;
-      rp.innerHTML = h + "</tbody></table>";
-    }
-    const rc = document.querySelector('[data-ro="rcmp"]');
-    if (rc) {
-      const cols = compareCols();
-      rc.hidden = !S.options.length;
-      if (S.options.length) rc.innerHTML = compareHTML(cols);
-    }
-    const rw = document.querySelector('[data-ro="rwarn"]');
-    if (rw) {
-      const ws = allWarnings();
-      rw.innerHTML = ws.length ? ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") : '<li class="ok">No shadows, out-of-range lenses or people in beams.</li>';
-    }
+  function shown() {
+    if (!S.sel || S.sel.kind !== "proj") return null;
+    if (camMode !== "orbit" && camMode !== "top") return null;
+    if (guideTool || measTool || crowdTool) return null;
+    return S.projectors.find((p) => p.id === S.sel.id) || null;
   }
-  function projWarnings(p) {
-    const st = stats.proj[p.id];
-    const out = [];
-    if (!st) return out;
-    const q = st.q;
-    if (!q.on) {
-      out.push({ lvl: "warn", t: `${p.name} is switched off.` });
-      return out;
-    }
-    if (!st.hit) out.push({ lvl: "bad", t: `${p.name}: the beam centre hits nothing. Aim it at a surface.` });
-    const ww = wallWarning(p, "proj");
-    if (ww) out.push({ lvl: "warn", t: ww });
-    const kq = q.ks;
-    if (kq && kq.on) {
-      const sp = kq.spec;
-      if (kq.state === "none")
-        out.push({
-          lvl: "bad",
-          t: `${p.name}: the ${q.m.name} has ${ksSpecText(sp)}, so the picture stays a trapezoid.`
-        });
-      else if (kq.state === "capped")
-        out.push({
-          lvl: "warn",
-          t: `${p.name} needs ${kq.need.v.toFixed(0)}° vertical and ${kq.need.h.toFixed(0)}° horizontal keystone; the ${q.m.name} allows ${ksSpecText(sp)}. The picture stays partly keystoned.`
-        });
-      else if (kq.state === "curved")
-        out.push({ lvl: "warn", t: `${p.name}: keystone can't square a picture on a curved screen. Use warp mapping.` });
-      else if (kq.state === "ok" && kq.use < 0.8)
-        out.push({
-          lvl: "warn",
-          t: `${p.name}: keystone correction uses only ${pct(kq.use)} of the chip. Squaring the projector or using lens shift keeps more resolution.`
-        });
-    } else if (st.keystone != null && st.keystone > 20)
-      out.push({
-        lvl: "warn",
-        t: `${p.name} meets its surface ${st.keystone.toFixed(0)}° off-axis. Expect keystone/warp correction and uneven brightness${kq && kq.spec ? ` (the ${q.m.name} has ${ksSpecText(kq.spec)})` : ""}.`
-      });
-    const ss = shiftSpec(q.m, q.lens);
-    if (ss) {
-      if (shiftUse(ss, p.shiftV, p.shiftH).f > 1.005)
-        out.push({
-          lvl: ss.fixed ? "bad" : "warn",
-          t: ss.fixed ? `${p.name}: the ${q.m.name} has a fixed lens offset and no lens shift. Set shift V to ${ss.base}% and H to 0%, or pick the model again.` : `${p.name}: lens shift V ${p.shiftV}% / H ${p.shiftH}% is outside this lens's range of V ${ss.v[0]}% to ${ss.v[1]}%, H ${hRange(ss)}${ss.env === "diamond" || ss.circ ? " (V and H share one range)" : ""}.`
-        });
-    } else if (Math.abs(p.shiftV) > 60 || Math.abs(p.shiftH) > 30)
-      out.push({
-        lvl: "warn",
-        t: `${p.name}: lens shift V ${p.shiftV}% / H ${p.shiftH}% is beyond what many zoom lenses allow. Check the lens spec.`
-      });
-    const o = orientOf(q.m), mk = mountOf(p);
-    if (o) {
-      if (mk === "ceiling" && o.ceil === false)
-        out.push({
-          lvl: "bad",
-          t: `${p.name}: the ${q.m.name} can't be mounted upside down. Set Mounting to Table / floor or pick another projector.`
-        });
-      if (isPortrait(mk) && o.port === false)
-        out.push({
-          lvl: "bad",
-          t: `${p.name}: the ${q.m.name} isn't rated for portrait (on its side). Set Mounting to landscape or pick another projector.`
-        });
-      const trim = wrap180((+p.roll || 0) - MOUNTS.find((x) => x[0] === mk)[2]);
-      if (o.roll != null && Math.abs(trim) > o.roll + 0.25)
-        out.push({
-          lvl: "bad",
-          t: `${p.name} is rolled ${Math.abs(trim).toFixed(1)}° off ${isPortrait(mk) ? "its side" : "level"}; the ${q.m.name} allows ±${o.roll}° side to side.`
-        });
-      if (!o.free && o.tilt != null && Math.abs(p.pitch) > o.tilt + 0.25)
-        out.push({
-          lvl: "bad",
-          t: `${p.name} is tilted ${Math.abs(p.pitch).toFixed(1)}° ${p.pitch < 0 ? "down" : "up"}; the ${q.m.name} is only rated for ±${o.tilt}°.${o.note ? " " + o.note : ""}`
-        });
-    }
-    if (q.m.dis)
-      out.push({
-        lvl: "warn",
-        t: `${p.name}: the ${q.m.name} is discontinued (${q.m.dis}). Check availability with your rental house.`
-      });
-    if (q.m.unc)
-      out.push({
-        lvl: "warn",
-        t: `${p.name}: specs for the ${q.m.name} come from a partial or dealer listing. Confirm them with the maker.`
-      });
-    if (q.lens.no && q.lens.no.some((k) => bodyKeys(q.m).includes(k)))
-      out.push({ lvl: "bad", t: `${p.name}: this lens is not listed for the ${q.m.name}.` });
-    if (q.lens.est)
-      out.push({
-        lvl: "warn",
-        t: `${p.name}: the ${q.lens.name} ratio on this chip is estimated from neighbouring lenses.`
-      });
-    return out;
+  function centre(p) {
+    if (cache.pj === PJ && cache.sf === surfaces && cache.p === p) return cache;
+    const q = PJ.find((x) => x.p === p);
+    if (!q) return null;
+    const d = q.f.clone().addScaledVector(q.r, q.cx).addScaledVector(q.u, q.cy).normalize();
+    const ms = rayBegin();
+    const hit = castRay(q.L, d, ms);
+    rayEnd(ms);
+    const far = missAt.get(p.id) || MISS;
+    cache = { pj: PJ, sf: surfaces, p, pt: hit ? hit.point.clone() : q.L.clone().addScaledVector(d, far), miss: !hit };
+    return cache;
   }
-  function allWarnings() {
-    const w = [];
-    S.projectors.forEach((p) => w.push(...projWarnings(p)));
-    S.screens.forEach((x) => {
-      const ww = wallWarning(x, "scr");
-      if (ww) w.push({ lvl: "warn", t: ww });
-      const st = stats.scr[x.id];
-      if (!st) return;
-      shadowGroups(st).forEach((g) => w.push({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
-      if (st.cov > 0 && st.cov < 0.98)
-        w.push({ lvl: "warn", t: `${x.name} is only ${pct(st.cov)} covered by projection.` });
-      if (st.cov === 0) w.push({ lvl: "warn", t: `${x.name} receives no projection.` });
-      if (st.cov > 0 && st.avg < S.target * 0.7)
-        w.push({
-          lvl: "warn",
-          t: `${x.name} averages ${fmtL(st.avg, x.gain)}, below the ${fmtL(S.target, x.gain)} target.`
-        });
-    });
-    w.push(...stats.warn);
-    return w;
+  function aimDotXY() {
+    return xy;
   }
-  function copyReport() {
-    const lines = [
-      `BEAMERBUDDY PLAN: ${S.name}`,
-      `Venue: ${venueText()}`,
-      `Ambient ${S.ambient} lx · derate ${S.derate}% · target ${S.target} nits`,
-      "",
-      "SCREENS"
-    ];
-    S.screens.forEach((x) => {
-      const st = stats.scr[x.id];
-      if (st)
-        lines.push(
-          `- ${x.name}: ${fmtLen(x.w, 2)} × ${fmtLen(x.h, 2)}${x.type === "curved" ? ` ${x.convex ? "convex" : "curved"}${{ h: "", v: " top–bottom", both: " dish" }[bendOf(x)]} R ${fmtLen(x.R)}` : ""}, gain ${x.gain}; coverage ${pct(st.cov)}, avg ${fmtL(st.avg, x.gain)}, min ${fmtL(st.mn, x.gain)}, max ${fmtL(st.mx, x.gain)}, overlap ${pct(st.ov)}, shadowed ${pct(st.shd)}`
-        );
-    });
-    lines.push("", "PROJECTORS");
-    S.projectors.forEach((p) => {
-      const st = stats.proj[p.id];
-      if (!st) return;
-      const q = st.q;
-      lines.push(
-        `- ${p.name}: ${q.m.mfr} ${q.m.name}, ${q.lens.name} at ${q.tr.toFixed(2)}:1; position X ${fmtLen(p.x)} Z ${fmtLen(p.z)} H ${fmtLen(p.h)} yaw ${p.yaw}° pitch ${p.pitch}°; throw ${fmtLen(st.dist)}; lands on ${st.tgt ? st.tgt.label : "nothing"}`
-      );
-    });
-    if (S.guides.length) {
-      lines.push("", "GUIDES");
-      S.guides.forEach((g) => lines.push(`- ${g.name}: ${RUN_NAME[g.run]}, ${guideText(g)}`));
-    }
-    if (S.measures.length) {
-      lines.push("", "MEASUREMENTS");
-      S.measures.forEach((m) => {
-        const a = endPos(m.a), b = endPos(m.b);
-        if (a && b) {
-          const q = measInfo(a, b);
-          lines.push(
-            `- ${endName(m.a)} to ${endName(m.b)}: ${fmtLen(q.tot)} (along floor ${fmtLen(q.plan)}, height ${fmtLen(q.rise)})`
-          );
-        }
-      });
-    }
-    lines.push("", "WARNINGS");
-    allWarnings().forEach((w) => lines.push("- " + w.t));
-    copyText(lines.join("\n"));
-  }
-
-  // src/ui/help.js
-  var helpPop;
-  function initHelp() {
-    helpPop = el("div", "helppop");
-    helpPop.hidden = true;
-    helpPop.setAttribute("role", "dialog");
-    document.body.append(helpPop);
-    document.addEventListener("click", (e) => {
-      if (helpFor && !helpPop.contains(e.target)) closeHelp();
-    });
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && helpFor) closeHelp();
-    });
-    window.addEventListener("resize", closeHelp);
-    document.addEventListener("scroll", closeHelp, true);
-  }
-  var u1 = () => S.units === "ft" ? "3 ft" : "1 m";
-  var u15 = () => S.units === "ft" ? "4.5 ft" : "1.5 m";
-  var HELP = {
-    lumens: {
-      t: "Lumens",
-      d: () => "How much light the projector puts out in total. More lumens let you make a bigger image, or keep it bright in a room with some light. Doubling the image width needs about four times the lumens."
-    },
-    nits: {
-      t: "Brightness on the image (nits, fL, lux)",
-      d: () => "Nits (and foot-lamberts) are how bright the image looks to a visitor. Lux is how much light lands on the surface. A cinema is around 50 nits, a dim gallery projection 100–150, a lit lobby needs 300 or more."
-    },
-    target: {
-      t: "Target brightness",
-      d: () => "How bright you want the image to look. The heatmap and the warnings compare every point against it. Darker rooms need a lower target: 60–120 nits in blackout or a dim gallery, 300+ with room light."
-    },
-    ambient: {
-      t: "Room light (ambient)",
-      d: () => "Light in the room that isn’t from the projector: spotlights, exit signs, daylight. It doesn’t make the image dimmer, but it lifts the blacks to grey, so the image looks washed out. Less room light = more contrast."
-    },
-    derate: {
-      t: "Lumen derate",
-      d: () => "Projectors rarely reach their spec-sheet lumens once colour is calibrated and the lamp or laser ages. The derate scales every projector down to a realistic figure; 80–85% is a common planning number."
-    },
-    uniformity: {
-      t: "Uniformity",
-      d: () => "Images are brighter in the middle than at the corners. 90% means the corners get about 90% of the centre’s light."
-    },
-    gain: {
-      t: "Surface gain",
-      d: () => "How much light a surface reflects back toward the audience, compared with a matte white screen (1.0). White paint is about 0.8–0.9, grey 0.3–0.5, black about 0.05. Higher gain looks brighter."
-    },
-    contrast: {
-      t: "Contrast",
-      d: () => "How much brighter the image’s whites are than the room-lit blacks. Over 50:1 looks rich; under 10:1 looks washed out."
-    },
-    throw: {
-      t: "Throw ratio and zoom",
-      d: () => `How far back the projector stands for each unit of image width. A 1.5:1 lens needs to be ${u15()} back for every ${u1()} of image width. A zoom lens covers a range, and the slider picks a point in it.`
-    },
-    shift: {
-      t: "Lens shift",
-      d: () => "Slides the picture up, down or sideways without tilting the projector, so the image stays rectangular. V is up/down in % of image height, H is sideways in % of image width. Every lens has a limit; the app warns when you reach it."
-    },
-    offset: {
-      t: "Fixed lens offset",
-      d: () => "Some projectors (especially short-throw ones) can’t shift: their image always sits a set amount above the lens. They’re installed level, at the height that offset needs."
-    },
-    mount: {
-      t: "Mounting",
-      d: () => "How the projector is installed: upright on a table, upside down from the ceiling, or on its side for a tall (portrait) image. Not every model can do every mount; the list greys out the ones it can’t."
-    },
-    output: {
-      t: "Light output",
-      d: () => "Runs the projector below full power (eco mode, or dimmed to match another projector). 100% is full brightness."
-    },
-    keystone: {
-      t: "Off-axis and keystone",
-      d: () => 'When a projector isn’t square to the surface the picture becomes a trapezoid ("keystone") and one side is dimmer. Small angles can be corrected digitally; big ones lose resolution and brightness.'
-    },
-    content: {
-      t: "Content aspect",
-      d: () => "The shape of your artwork. If it doesn’t match the projector’s chip, the picture uses part of the frame (with black bars) and the rest of the light is wasted."
-    },
-    edges: {
-      t: "Image edges",
-      d: () => "Shows where each projector’s picture lands, outlined in its colour, so you can see coverage and gaps at a glance."
-    },
-    blend: {
-      t: "Overlap and blending",
-      d: () => "Where two projectors overlap, their light adds up. Media servers fade each edge so the join is invisible; the overlap view shows where that happens."
-    },
-    shadow: {
-      t: "Shadows",
-      d: () => "People and objects between a projector and the image block the light. The app checks every person and instrument you place and darkens the patches they shadow."
-    },
-    quality: {
-      t: "Resolution (sample density)",
-      d: () => "How finely the app measures light across surfaces. Fine is more accurate; Draft is faster on slow computers. It doesn’t change the projector."
-    },
-    guides: {
-      t: "Guides",
-      d: () => "Dotted lines on the floor at set distances from the walls, like tape on the floor of the space. Dragged objects snap onto them."
-    },
-    heat: {
-      t: "Reading the heatmap",
-      d: () => "Colours show how bright each spot looks: dark purple is dim, orange to pale yellow is bright. The ▼ on the scale marks your target; you want the image at or a little above it, and as even as possible."
-    }
-  };
-  var HELP_BY_LABEL = [
-    [/^Lumens/, "lumens"],
-    [/^Target \(nits\)/, "target"],
-    [/^Ambient/, "ambient"],
-    [/^Lumen derate/, "derate"],
-    [/^Uniformity/, "uniformity"],
-    [/gain$/i, "gain"],
-    [/^Zoom/, "throw"],
-    [/^Lens shift/, "shift"],
-    [/^Mounting$/, "mount"],
-    [/^Light output/, "output"],
-    [/^Content aspect/, "content"],
-    [/^Resolution/, "quality"]
-  ];
-  var helpFor = null;
-  function closeHelp() {
-    helpPop.hidden = true;
-    if (helpFor) helpFor.setAttribute("aria-expanded", "false");
-    helpFor = null;
-  }
-  function help(key) {
-    const b = el("button", "helpbtn", "?");
-    b.type = "button";
-    b.setAttribute("aria-label", "What is " + HELP[key].t + "?");
-    b.setAttribute("aria-expanded", "false");
-    b.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (helpFor === b) {
-        closeHelp();
-        return;
-      }
-      closeHelp();
-      const h = HELP[key];
-      helpPop.innerHTML = `<b>${esc(h.t)}</b><p>${esc(h.d())}</p>`;
-      helpPop.hidden = false;
-      helpFor = b;
-      b.setAttribute("aria-expanded", "true");
-      const r = b.getBoundingClientRect(), w = Math.min(300, innerWidth - 24);
-      helpPop.style.width = w + "px";
-      helpPop.style.left = clamp(r.left - w / 2 + r.width / 2, 12, innerWidth - w - 12) + "px";
-      const below = r.bottom + 8, ph = helpPop.offsetHeight;
-      helpPop.style.top = (below + ph > innerHeight - 8 ? Math.max(8, r.top - ph - 8) : below) + "px";
-    });
-    return b;
-  }
-  function projVerdict(p) {
-    const st = stats.proj[p.id];
-    if (!st) return "";
-    if (!st.q.on) return '<span class="muted">Switched off.</span>';
-    if (!st.tgt) return '<span class="bad">Not hitting a surface yet.</span> Use “Aim at target”.';
-    const k = st.avg / S.target, b = k >= 1 ? `<span class="ok">Bright enough</span>${k > 1.6 ? " with plenty to spare" : k > 1.15 ? " with some headroom" : ""}` : k >= 0.8 ? `<span class="warn">A little dim</span>, about ${Math.round((1 - k) * 100)}% under the target` : `<span class="bad">Too dim for this light</span>, about ${Math.round((1 - k) * 100)}% under the target`;
-    const ang = st.keystone == null ? "" : st.keystone <= 8 ? "square to the surface" : st.keystone <= 20 ? "a little angled to the surface" : '<span class="warn">strongly angled</span>: the image will be keystoned';
-    const sh = shiftState(p), bits = [b, ang];
-    if (sh && sh.max) bits.push('<span class="warn">at the limit of its lens shift</span>');
-    if (projWarnings(p).some((w) => w.lvl === "bad")) bits.push('<span class="bad">see the warnings below</span>');
-    return bits.filter(Boolean).join(" · ") + ".";
-  }
-  function screenVerdict(x) {
-    const st = stats.scr[x.id];
-    if (!st) return "";
-    if (!st.cov) return '<span class="warn">No projection reaches it yet.</span>';
-    const k = st.avg / S.target, u = st.mn > 0 ? st.mx / st.mn : Infinity;
-    const b = k >= 1 ? '<span class="ok">Bright enough</span>' : k >= 0.8 ? '<span class="warn">A little dim</span>' : '<span class="bad">Too dim</span>';
-    const ev = u <= 1.6 ? "evenly lit" : u <= 3 ? "a little uneven" : `<span class="warn">patchy</span>: the brightest spot is ${isFinite(u) ? u.toFixed(0) + "×" : "far brighter than"} the dimmest`;
-    const cov = st.cov >= 0.98 ? "fully covered" : `<span class="warn">${pct(1 - st.cov)} not covered</span>`;
-    return `${b}, ${ev}, ${cov}${st.shd > 1e-3 ? ', <span class="warn">with shadows on it</span>' : ""}.`;
-  }
-
-  // src/ui/readouts.js
-  function setRO(k, html) {
-    document.querySelectorAll(`[data-ro="${k}"]`).forEach((e) => e.innerHTML = html);
-  }
-  function shiftState(p) {
-    const ss = shiftSpec(modelOf2(p), lensOf2(p));
-    if (!ss || ss.fixed) return null;
-    const u = shiftUse(ss, p.shiftV, p.shiftH);
-    return { ss, ...u, max: u.f >= 0.995, over: u.f > 1.005 };
-  }
-  var pctS = (v) => (v > 0 ? "+" : "") + +(+v).toFixed(1) + "%";
-  function shiftMsg(p, st) {
-    const { ss } = st, ax = [];
-    if (ss.env === "diamond" && st.fv > 0 && st.fh > 0)
-      return `${esc(p.name)}: V ${pctS(p.shiftV)} with H ${pctS(p.shiftH)} ${st.over ? "is past" : "uses all of"} this lens’s combined shift range`;
-    if (st.fv >= 0.995) ax.push(`V ${pctS(p.shiftV)} (range ${pctS(ss.v[0])} to ${pctS(ss.v[1])})`);
-    if (st.fh >= 0.995) ax.push(`H ${pctS(p.shiftH)} (range ${hRange(ss)})`);
-    if (!ax.length)
-      return `${esc(p.name)}: V ${pctS(p.shiftV)} with H ${pctS(p.shiftH)} ${st.over ? "pushes" : "puts"} the image corners ${st.over ? "outside" : "at the edge of"} the lens’s image circle`;
-    return `${esc(p.name)}: ${st.over ? "past the limit" : "at the limit"}, ${ax.join(" and ")}`;
-  }
-  var shiftFlash = false;
-  function flashShift() {
-    shiftFlash = true;
-  }
-  function updateShiftAlert() {
-    const box = $("#shiftAlert");
-    const hits = [];
-    S.projectors.forEach((p) => {
-      const st = shiftState(p), hit = (a) => !!st && st.max && (st.ss.env === "diamond" ? a > 0 : a >= 0.995 || st.fc >= 0.995 && a > 0);
-      if (st && st.max) hits.push({ p, st });
-      const fv = $("#f-" + p.id + "-shiftV"), fh = $("#f-" + p.id + "-shiftH");
-      if (fv) fv.classList.toggle("atmax", hit(st && st.fv));
-      if (fh) fh.classList.toggle("atmax", hit(st && st.fh));
-    });
-    box.hidden = !hits.length;
-    box.classList.toggle(
-      "over",
-      hits.some((x) => x.st.over)
-    );
-    if (hits.length)
-      box.innerHTML = `<div><b>${hits.some((x) => x.st.over) ? "Beyond lens shift range" : "Max lens shift"}</b></div>` + hits.slice(0, 3).map((x) => `<div>${shiftMsg(x.p, x.st)}</div>`).join("") + (hits.length > 3 ? `<div>+ ${hits.length - 3} more projectors</div>` : "");
-    if (shiftFlash) {
-      shiftFlash = false;
-      if (hits.length) {
-        box.classList.remove("flash");
-        void box.offsetWidth;
-        box.classList.add("flash");
+  function placeHandles() {
+    if (!dot) return;
+    const p = shown();
+    const c = p && centre(p);
+    let at = null;
+    if (c) {
+      const v = c.pt.clone().project(camera);
+      if (v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) {
+        const r = view.getBoundingClientRect();
+        at = { x: Math.round((v.x + 1) / 2 * r.width), y: Math.round((1 - v.y) / 2 * r.height), r: DOT_R };
       }
     }
+    if (!at && handleDrag) return;
+    xy = at;
+    if (dot.hidden !== !at) dot.hidden = !at;
+    if (!at) return;
+    if (dot.classList.contains("miss") !== c.miss) dot.classList.toggle("miss", c.miss);
+    if (dot._x !== at.x) {
+      dot.style.left = at.x + "px";
+      dot._x = at.x;
+    }
+    if (dot._y !== at.y) {
+      dot.style.top = at.y + "px";
+      dot._y = at.y;
+    }
   }
-  function shiftMeter(p) {
-    const st = shiftState(p);
-    if (!st) return "";
-    const row = (t, f, val) => {
-      const w = Math.min(1, isFinite(f) ? f : 1), c = f > 1.005 ? "bad" : f >= 0.995 ? "warn" : "";
-      return `<span>${t}</span><i><b class="${c}" style="width:${(w * 100).toFixed(0)}%"></b></i><em>${isFinite(f) ? Math.round(f * 100) : "—"}%${f >= 0.995 ? " · max" : ""}</em>`;
+  function grab(e) {
+    if (e.button !== 0 || !e.isPrimary || handleDrag) return;
+    const p = shown();
+    if (!p) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dot.setPointerCapture(e.pointerId);
+    handleDrag = {
+      p,
+      id: e.pointerId,
+      yaw: p.yaw,
+      pitch: p.pitch,
+      target: p.target,
+      hint: $("#hint").textContent,
+      pt: null,
+      key: null,
+      far: false,
+      moved: false,
+      missAt: missAt.get(p.id)
     };
-    return st.ss.env === "diamond" && st.ss.h ? row("Shift used (V + H)", st.f) : row("V shift used", st.fv) + (st.ss.h ? row("H shift used", st.fh) : "") + (st.ss.circ && st.ss.h ? row("Image circle used", st.fc) : "");
+    controls.enabled = false;
+    dot.classList.add("on");
   }
-  function updateReadouts() {
-    updateShiftAlert();
-    S.projectors.forEach((p2) => {
-      const st = stats.proj[p2.id];
-      if (!st) return;
-      setRO(
-        "plist-" + p2.id,
-        st.tgt ? `${fmtL(st.avg, st.tgt.gain)}<br>${st.q.tr.toFixed(2)}:1` : `${st.q.tr.toFixed(2)}:1`
-      );
+  function aimAt2(p, pt) {
+    const q = prep()[S.projectors.indexOf(p)];
+    if (!q) return true;
+    const { yaw, pitch, reached } = aimAngles(pt.clone().sub(lensPos(p)), {
+      cx: q.cx,
+      cy: q.cy,
+      roll: p.roll,
+      pitch: p.pitch
     });
-    S.screens.forEach((x2) => {
-      const st = stats.scr[x2.id];
-      if (!st) return;
-      setRO("slist-" + x2.id, `${fmtL(st.avg, x2.gain)}<br>${pct(st.cov)} lit`);
-    });
-    S.people.forEach((h, i) => {
-      if (crowdOf(h)) return;
-      let n = 0;
-      S.screens.forEach((x2) => {
-        const st = stats.scr[x2.id];
-        if (st && st.shadowBy && st.shadowBy[i] > 0) n++;
-      });
-      const inBeam = stats.warn.some((w) => w.t.startsWith(personLabel(h, i) + " "));
-      setRO(
-        "hlist-" + h.id,
-        (n ? `<span class="bad">shadow ×${n}</span>` : '<span class="ok">clear</span>') + (inBeam ? '<br><span class="bad">in beam</span>' : "")
-      );
-    });
-    if (S.mode === "theatre") {
-      const g = thG();
-      setRO("rake", `${(g.rake * 100).toFixed(1)}% · rises ${fmtLen(g.rake * S.th.houseL, 2)}`);
+    p.yaw = yaw;
+    p.pitch = pitch;
+    return reached;
+  }
+  function missPoint({ origin, direction }, L) {
+    const w = origin.clone().sub(L), b = w.dot(direction), disc = b * b - w.lengthSq() + MISS * MISS;
+    return origin.clone().addScaledVector(direction, Math.max(0, disc >= 0 ? -b + Math.sqrt(disc) : -b));
+  }
+  function move(e) {
+    const h = handleDrag;
+    if (!h || e.pointerId !== h.id) return;
+    setMouse(e);
+    const hit = castRay(
+      ray.ray.origin,
+      ray.ray.direction,
+      surfaces.filter((s) => !s.isModel).map((s) => s.mesh)
+    );
+    const L = lensPos(h.p);
+    h.pt = hit ? hit.point.clone() : missPoint(ray.ray, L);
+    if (!hit) missAt.set(h.p.id, h.pt.distanceTo(L));
+    h.key = hit ? hit.key : null;
+    h.moved = true;
+    const far = !aimAt2(h.p, h.pt);
+    if (far !== h.far) {
+      h.far = far;
+      $("#hint").textContent = far ? FAR : h.hint;
     }
-    if (S.mode === "model") {
-      const M = S.model;
-      setRO(
-        "modelinfo",
-        MODELGEO ? `<dt>File</dt><dd>${esc(M.name)}</dd><dt>Size (W × H × D)</dt><dd>${fmtLen(MODELGEO.size[0], 2)} × ${fmtLen(MODELGEO.size[1], 2)} × ${fmtLen(MODELGEO.size[2], 2)}</dd><dt>Faces</dt><dd>${MODELGEO.count.toLocaleString()}</dd><dt>Named surfaces</dt><dd>${MODELGEO.names.length}</dd><dt>Sample spacing</dt><dd>${MODELGEO.target ? fmtLen(MODELGEO.target, 2) : "—"}</dd>` : `<dt>Status</dt><dd>${esc(MODELMSG || "No model imported yet")}</dd>`
-      );
-      setRO("cutro", +M.cut >= 0.999 ? "off" : MODELGEO ? "above " + fmtLen(MODELGEO.size[1] * M.cut, 2) : "");
+    setDraft(true);
+    dirty.objs = true;
+    dirty.compute = true;
+  }
+  function release(cancel) {
+    const h = handleDrag;
+    if (!h) return;
+    handleDrag = null;
+    if (dot.hasPointerCapture(h.id)) dot.releasePointerCapture(h.id);
+    dot.classList.remove("on");
+    controls.enabled = camMode === "orbit" || camMode === "top";
+    setDraft(false);
+    if (h.far) $("#hint").textContent = h.hint;
+    const p = h.p;
+    if (cancel || !h.moved) {
+      p.yaw = h.yaw;
+      p.pitch = h.pitch;
+      p.target = h.target;
+      if (h.missAt) missAt.set(p.id, h.missAt);
+      else missAt.delete(p.id);
+      dirty.objs = true;
+      dirty.compute = true;
+      return;
     }
-    setRO("grade", `${(slope() * 100).toFixed(1)}% · ${(Math.atan(slope()) / D2R).toFixed(1)}°`);
-    setRO("targetfl", `${(S.target / NITS_PER_FL).toFixed(1)} fL`);
-    const p = S.sel && S.sel.kind === "proj" && S.projectors.find((x2) => x2.id === S.sel.id);
-    if (p && stats.proj[p.id]) setRO("ksro", ksReadout(stats.proj[p.id].q));
-    if (p)
-      setRO(
-        "pdim",
-        dimsFor({ id: p.id, pos: projCenter(p) }, true).map((d) => `<dt>${esc(d.row[0])}</dt><dd>${d.row[1]}</dd>`).join("")
-      );
-    if (p && stats.proj[p.id]) {
-      const st = stats.proj[p.id], q = st.q;
-      const d = st.dist;
-      setRO("tr", `${q.tr.toFixed(2)}:1 (${q.a}–${q.b})`);
-      const s = targetScreen(p);
-      let fitTxt = "";
-      if (s) {
-        const kw = q.Wc / q.W1, kh = q.Hc / q.W1;
-        const qf = Math.max(chordOf(s) / kw, chordHOf(s) / kh);
-        fitTxt = `<dt>To fill ${esc(s.name)}</dt><dd>${fmtLen(q.a * qf)} – ${fmtLen(q.b * qf)} throw</dd>`;
+    if (p.autoMount) {
+      applyAutoMount(p);
+      aimAt2(p, h.pt);
+    }
+    const scr = h.key && h.key.startsWith("scr:") ? S.screens.find((s) => s.id === h.key.slice(4)) : null;
+    if (scr) {
+      p.target = scr.id;
+      if (h.target !== scr.id) toast(`${p.name} now targets ${scr.name}.`);
+    } else {
+      p.target = "auto";
+      if (h.target !== "auto") toast(`${p.name} now targets whatever the beam hits.`);
+    }
+    changed("obj");
+    render();
+  }
+
+  // src/ui/labels.js
+  function updateLabels() {
+    const items = [];
+    S.projectors.forEach((p) => items.push({ id: p.id, t: p.name, c: p.color, pos: lensPos(p).add(V(0, 0.45, 0)) }));
+    S.screens.forEach(
+      (s) => items.push({ id: s.id, t: s.name, c: null, pos: screenWorld(s, 0.5, 1).p.add(V(0, 0.25, 0)) })
+    );
+    guideLabels(items);
+    measLabels(items);
+    crowdLabels(items);
+    distLast.forEach(
+      (d, i) => items.push({
+        id: "d:" + d.id + ":" + i,
+        dist: true,
+        dh: d.k === "y",
+        pos: d.k === "y" ? d.b : d.a.clone().lerp(d.b, d.k === "s" ? 0.62 : 0.38),
+        h: d.tag
+      })
+    );
+    const r = renderer.domElement.getBoundingClientRect();
+    const seen = /* @__PURE__ */ new Set(), placed = [];
+    items.sort((a, b) => (a.cls === "gtag" || a.cls === "mtag") - (b.cls === "gtag" || b.cls === "mtag"));
+    items.forEach((it) => {
+      let d = labelsEl.querySelector(`[data-id="${it.id}"]`);
+      if (!d) {
+        d = el("div", (it.dist ? "tag dtag" : "tag") + (it.cls ? " " + it.cls : ""));
+        d.dataset.id = it.id;
+        labelsEl.append(d);
       }
-      setRO(
-        "pread",
-        `<dt>Throw distance</dt><dd>${fmtLen(d)}</dd><dt>Image at throw</dt><dd>${d ? fmtLen(q.Wc * d) + " × " + fmtLen(q.Hc * d) : "—"}</dd><dt>Image diagonal</dt><dd>${d ? fmtLen(Math.hypot(q.Wc, q.Hc) * d) : "—"}</dd><dt>Effective lumens</dt><dd>${Math.round(q.lm).toLocaleString()} lm</dd><dt>Lumens on content</dt><dd>${Math.round(q.lmContent).toLocaleString()} lm</dd><dt>Lands on</dt><dd>${st.tgt ? esc(st.tgt.label) : "nothing"}</dd><dt>Average on it</dt><dd>${st.tgt ? fmtL(st.avg, st.tgt.gain) : "—"}</dd><dt>Off-axis angle</dt><dd>${st.keystone != null ? st.keystone.toFixed(1) + "°" : "—"}</dd>${fitTxt}`
-      );
-      {
-        const lf = q.lens.lm || 1;
-        const parts = [`× ${S.derate}% lumen derate (Venue → Light & planning) for ageing and real-world output`];
-        if (lf !== 1) parts.push(`× ${Math.round(lf * 100)}% for this lens`);
-        if (+p.out !== 100) parts.push(`× ${p.out}% light output`);
-        setRO(
-          "plm",
-          `Brightness is calculated from ${Math.round(q.lm).toLocaleString()} lm, not the ${(+q.m.lm).toLocaleString()} lm spec: ${parts.join(", ")}.`
-        );
+      seen.add(it.id);
+      if (it.dist) d.classList.toggle("dh", !!it.dh);
+      if (it.cls) d.classList.toggle("sel", !!it.sel);
+      const html = it.h || (it.c ? `<b style="background:${it.c}"></b>` : "") + esc(it.t);
+      if (d._h !== html && !d._edit) {
+        d.innerHTML = html;
+        d._h = html;
+        d._bw = 0;
       }
-      setRO("pshift", shiftMeter(p));
-      setRO("pverdict", projVerdict(p));
-      const ws = projWarnings(p).concat(stats.warn.filter((w) => w.t.includes(" " + p.name + " ")));
-      setRO("pwarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
-      if (s) setRO("psug", lensSuggest(p, s));
-      else setRO("psug", "");
-    }
-    const x = S.sel && S.sel.kind === "scr" && S.screens.find((a) => a.id === S.sel.id);
-    if (x && stats.scr[x.id]) {
-      const st = stats.scr[x.id];
-      const u = st.mx > 0 ? st.mn / st.mx : 0;
-      setRO(
-        "arc",
-        {
-          h: `${(arcOf(x) / D2R).toFixed(0)}° arc`,
-          v: `${(arcVOf(x) / D2R).toFixed(0)}° arc, top to bottom`,
-          both: `${(arcOf(x) / D2R).toFixed(0)}° across × ${(arcVOf(x) / D2R).toFixed(0)}° up`
-        }[bendOf(x)] || ""
-      );
-      const hitters = S.projectors.filter((p2) => {
-        const sp = stats.proj[p2.id];
-        return sp && sp.tgt && sp.tgt.key === "scr:" + x.id;
-      }).map((p2) => p2.name);
-      setRO(
-        "sread",
-        `<dt>Area</dt><dd>${S.units === "ft" ? (x.w * x.h * FT * FT).toFixed(1) + " ft²" : (x.w * x.h).toFixed(1) + " m²"}</dd><dt>Chord width</dt><dd>${fmtLen(chordOf(x))}</dd>${arcVOf(x) ? `<dt>Chord height</dt><dd>${fmtLen(chordHOf(x))}</dd>` : ""}<dt>Covered</dt><dd>${pct(st.cov)}</dd><dt>Average</dt><dd>${fmtL(st.avg, x.gain)}</dd><dt>Min – max</dt><dd>${fmtL(st.mn, x.gain)} – ${fmtL(st.mx, x.gain)}</dd><dt>Uniformity</dt><dd>${pct(u)}</dd><dt>Blend overlap</dt><dd>${pct(st.ov)}</dd><dt>Shadowed by people</dt><dd>${pct(st.shd)}</dd><dt>Contrast at ${S.ambient} lx</dt><dd>${isFinite(st.contrast) ? st.contrast.toFixed(0) + ":1" : "∞"}</dd><dt>Aimed here</dt><dd>${hitters.length ? esc(hitters.join(", ")) : "—"}</dd>`
-      );
-      const ws = shadowGroups(st).map((g) => ({ lvl: "bad", t: shadowText(g, x, st.sf.N) }));
-      const ww = wallWarning(x, "scr");
-      if (ww) ws.unshift({ lvl: "warn", t: ww });
-      if (st.cov > 0 && st.avg < S.target * 0.7)
-        ws.push({ lvl: "warn", t: `Below the ${fmtL(S.target, x.gain)} target.` });
-      else if (st.cov > 0)
-        ws.push({ lvl: "ok", t: `Average is ${(st.avg / S.target * 100).toFixed(0)}% of the target.` });
-      setRO("sverdict", screenVerdict(x));
-      setRO("swarn", ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join(""));
-    }
-    if (tab === "ppl") {
-      const ws = [];
-      S.screens.forEach((x2) => {
-        const st = stats.scr[x2.id];
-        if (st) shadowGroups(st).forEach((g) => ws.push({ lvl: "bad", t: shadowText(g, x2, st.sf.N) }));
-      });
-      stats.warn.forEach((w) => ws.push(w));
-      setRO(
-        "pplsum",
-        ws.length ? ws.map((w) => `<li class="${w.lvl}">${esc(w.t)}</li>`).join("") : S.people.length ? '<li class="ok">Nobody blocks a beam or stands in one.</li>' : ""
-      );
-    }
-    if (tab === "rep") buildReportTables();
-    $("#perf").textContent = `${surfaces.reduce((a, s) => a + s.N, 0).toLocaleString()} sample points · ${stats.ms ? stats.ms.toFixed(0) : 0} ms`;
+      const v = it.pos.clone().project(camera);
+      const vis = v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && camMode !== "pov";
+      if (d.hidden !== !vis) d.hidden = !vis;
+      if (!vis) return;
+      let x = Math.round((v.x + 1) / 2 * r.width), y = Math.round((1 - v.y) / 2 * r.height);
+      if (!d._bw) {
+        d._bw = d.offsetWidth;
+        d._bh = d.offsetHeight;
+      }
+      const w = d._bw, h = d._bh;
+      const box = (yy) => it.dist ? it.dh ? [x + 12, yy - h / 2, w, h] : [x - w / 2, yy - h / 2, w, h] : [x - w / 2, yy - 1.3 * h, w, h];
+      const hits = (b) => placed.some((q) => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3]);
+      if ((it.cls === "gtag" || it.cls === "mtag") && hits(box(y)))
+        for (const k of [1, -1, 2, -2, 3, -3, 4, -4]) {
+          const yy = y + k * (h + 3);
+          if (!hits(box(yy))) {
+            y = yy;
+            break;
+          }
+        }
+      placed.push(box(y));
+      if (d._x !== x) {
+        d.style.left = x + "px";
+        d._x = x;
+      }
+      if (d._y !== y) {
+        d.style.top = y + "px";
+        d._y = y;
+      }
+    });
+    labelsEl.querySelectorAll(".tag").forEach((d) => {
+      if (!seen.has(d.dataset.id)) d.remove();
+    });
   }
 
   // src/ui/loop.js
@@ -14385,7 +14645,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       }
     lastCam.copy(camera.matrixWorld);
     if (moved) camStill = now;
-    if (fastCam && moved && !camMoving && !drag) setLite(true);
+    if (fastCam && moved && !camMoving && !drag && !handleDrag) setLite(true);
     else if (camMoving && (!fastCam || now - camStill > 180)) setLite(false);
   }
   function loop() {
@@ -14415,7 +14675,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       dirty.compute = false;
       dirty.color = false;
       compute();
-      if (!drag) updateReadouts();
+      if (!drag && !handleDrag) updateReadouts();
       else $("#perf").textContent = `dragging · ${stats.ms.toFixed(0)} ms`;
     } else if (dirty.color) {
       dirty.color = false;
@@ -14432,6 +14692,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       updateLabels();
     }
     placeCard();
+    placeHandles();
   }
 
   // src/ui/guides.js
@@ -15695,7 +15956,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
   function initCamera() {
     document.querySelectorAll("#camSeg button").forEach((b) => b.addEventListener("click", () => setCam(b.dataset.v)));
     renderer.domElement.addEventListener("pointerdown", (e) => {
-      if (camMode === "pov" || camMode === "person") return;
+      if (camMode === "pov" || camMode === "person" || handleDrag) return;
       if (guideTool) {
         guideDown(e);
         return;
@@ -16071,7 +16332,7 @@ ${P.notes && P.notes.trim() ? `<section><h2>Notes</h2><p class="sh-notes">${esc(
       card._h = card.offsetHeight;
     }
     const b = cardBox(t, r.width, r.height);
-    const p = b ? cardPos(b, card._w, card._h, r.width, r.height) : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
+    const p = b ? cardPos(b, card._w, card._h, r.width, r.height, { avoid: aimDotXY() }) : last && clampCard(last.x, last.y, card._w, card._h, r.width, r.height);
     if (!p) return;
     last = p;
     if (card._x !== p.x) {
@@ -18587,6 +18848,7 @@ ${vis.join("\n")}
   initProposal();
   initCamera();
   initCard();
+  initHandles();
   initDimensions();
   initGuides();
   initMeasure();

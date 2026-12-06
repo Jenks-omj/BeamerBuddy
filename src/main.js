@@ -16,6 +16,7 @@ import { initCamera, setCam } from './ui/camera.js';
 import { initCard } from './ui/card.js';
 import { initDimensions } from './ui/dimensions.js';
 import { initGuides } from './ui/guides.js';
+import { initHandles } from './ui/handles.js';
 import { afterLoad, initHeader, restoreModel, setView, syncHeader } from './ui/header.js';
 import { initHelp } from './ui/help.js';
 import { dirty, initLoop, loop } from './ui/loop.js';
@@ -37,6 +38,7 @@ initOptionsPanel();
 initProposal();
 initCamera(); // picking, dragging, view toolbar
 initCard(); // the settings card beside the selected object (after the renderer: Escape focuses its canvas)
+initHandles(); // the aim dot over the 3D view
 initDimensions();
 initGuides();
 initMeasure();

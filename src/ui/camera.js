@@ -11,6 +11,7 @@ import { save } from '../state/storage.js';
 import { S, camera, pickables, setCamera, setDraft, setGuideSnap } from '../state/live.js';
 import { $, VIEW_HINT, toast } from './dom.js';
 import { guideDown, guideMove, guideTool, guideUp, setGuideTool, snapToGuides } from './guides.js';
+import { handleDrag } from './handles.js';
 import { dirty } from './loop.js';
 import { measDown, measMove, measTool, measUp } from './measure.js';
 import { applyAutoMount } from './mounting.js';
@@ -20,7 +21,8 @@ import { crowdDown, crowdMove, crowdTool, crowdUp } from './panels/crowds.js';
 export function initCamera() {
   document.querySelectorAll('#camSeg button').forEach((b) => b.addEventListener('click', () => setCam(b.dataset.v)));
   renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (camMode === 'pov' || camMode === 'person') return;
+    /* a held handle owns the pointer: a second touch neither picks nor orbits */
+    if (camMode === 'pov' || camMode === 'person' || handleDrag) return;
     if (guideTool) {
       guideDown(e);
       return;

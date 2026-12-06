@@ -10,6 +10,7 @@ import { S, camera, draft } from '../state/live.js';
 import { camMode, drag, fastCam, personCam, updatePOV } from './camera.js';
 import { distLines, updateDistances } from './dimensions.js';
 import { placeCard } from './card.js';
+import { handleDrag, placeHandles } from './handles.js';
 import { $ } from './dom.js';
 import { updateLabels } from './labels.js';
 import { refreshBound } from './panel.js';
@@ -102,7 +103,7 @@ export function trackCamera(now) {
     }
   lastCam.copy(camera.matrixWorld);
   if (moved) camStill = now;
-  if (fastCam && moved && !camMoving && !drag) setLite(true);
+  if (fastCam && moved && !camMoving && !drag && !handleDrag) setLite(true);
   else if (camMoving && (!fastCam || now - camStill > 180)) setLite(false);
 }
 export function loop() {
@@ -132,7 +133,7 @@ export function loop() {
     dirty.compute = false;
     dirty.color = false;
     compute();
-    if (!drag) updateReadouts();
+    if (!drag && !handleDrag) updateReadouts();
     else $('#perf').textContent = `dragging · ${stats.ms.toFixed(0)} ms`;
   } else if (dirty.color) {
     dirty.color = false;
@@ -150,4 +151,5 @@ export function loop() {
   }
   /* every frame, so the card keeps up with the camera even while fast orbit hides the labels */
   placeCard();
+  placeHandles();
 }

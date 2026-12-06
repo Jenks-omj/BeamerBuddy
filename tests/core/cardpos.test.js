@@ -38,6 +38,28 @@ test('never overlaps the box when any side fits', () => {
         if (anyFits) assert.ok(!overlaps(cardPos(b, w, h, W, H), b), JSON.stringify(b));
       }
 });
+test('a point to avoid on the right: the card flips to the left', () =>
+  assert.deepEqual(cardPos(box(400, 200, 500, 300), w, h, W, H, { avoid: { x: 600, y: 250 } }), { x: 184, y: 200 }));
+test('a point to avoid on the right and no room on the left: the card goes below', () =>
+  assert.deepEqual(cardPos(box(100, 200, 200, 300), w, h, W, H, { avoid: { x: 300, y: 250 } }), { x: 50, y: 316 }));
+test('an avoid radius counts: a point just past the card edge with a radius that reaches it', () => {
+  /* the right-hand card spans x 516 to 716; a point at 720 is clear, but not with a radius of 14 */
+  assert.deepEqual(cardPos(box(400, 200, 500, 300), w, h, W, H, { avoid: { x: 720, y: 250 } }), { x: 516, y: 200 });
+  assert.deepEqual(cardPos(box(400, 200, 500, 300), w, h, W, H, { avoid: { x: 720, y: 250, r: 14 } }), {
+    x: 184,
+    y: 200,
+  });
+});
+test('a point to avoid away from the card changes nothing; null is no point', () => {
+  const b = box(100, 200, 300, 400);
+  assert.deepEqual(cardPos(b, w, h, W, H, { avoid: { x: 50, y: 50 } }), cardPos(b, w, h, W, H));
+  assert.deepEqual(cardPos(b, w, h, W, H, { avoid: null }), cardPos(b, w, h, W, H));
+});
+test('the avoid point is covered wherever the card could go: the right-hand spot, held inside the view', () =>
+  assert.deepEqual(cardPos(box(450, 250, 550, 350), 900, 500, W, H, { avoid: { x: 500, y: 300 } }), {
+    x: 92,
+    y: 50,
+  }));
 test('a card bigger than the view keeps its top-left inside', () =>
   assert.deepEqual(clampCard(-50, -50, 400, 400, 300, 300), { x: 8, y: 8 }));
 test('boxOf spans the points', () =>
