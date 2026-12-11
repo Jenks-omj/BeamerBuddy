@@ -1,4 +1,4 @@
-// The projector catalog (Christie, Barco, BenQ): lumens, native resolution, lens family, mounting, keystone and
+// The projector catalog (Christie, Barco, BenQ, Panasonic): lumens, native resolution, lens family, mounting, keystone and
 // shift data, with sources. Planning estimates: confirm with the manufacturers. The patches below run once, in
 // this order, when the module loads. Pure data.
 import { FAM } from './lenses.js';
@@ -5254,6 +5254,30 @@ export const RAW = [
         t: '1D, Vertical ± 30 degrees',
         src: 'https://www.benq.com/en-us/projector/tv-projector/v7050i/spec.html',
       },
+    },
+  ],
+  /* Panasonic: built-in lens (fx); sv / sh taken as % of image height / width from the centred position (Panasonic's usual basis) */
+  [
+    'Panasonic',
+    'PT-RZ570',
+    'PT-RZ570W',
+    5200,
+    1920,
+    1200,
+    '1DLP laser',
+    null,
+    {
+      fx: [1.46, 2.93],
+      sv: [-64, 64],
+      sh: 34,
+      src: 'https://www.projectorcentral.com/panasonic-pt-rz570w.htm',
+      unc: 1,
+      ks: {
+        m: '2D',
+        t: 'ProjectorCentral (PT-RZ570WU): "Digital Keystone: Horizontal & Vertical"; lens shift "Horizontal +/-34% & Vertical +/-64%". Panasonic no longer publishes the spec page, so angle limits are not on file',
+        src: 'https://www.projectorcentral.com/panasonic-pt-rz570w.htm',
+      },
+      dis: 'discontinued Aug 2021',
     },
   ],
 ];

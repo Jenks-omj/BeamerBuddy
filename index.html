@@ -8373,6 +8373,30 @@ textarea.notes {
           src: "https://www.benq.com/en-us/projector/tv-projector/v7050i/spec.html"
         }
       }
+    ],
+    /* Panasonic: built-in lens (fx); sv / sh taken as % of image height / width from the centred position (Panasonic's usual basis) */
+    [
+      "Panasonic",
+      "PT-RZ570",
+      "PT-RZ570W",
+      5200,
+      1920,
+      1200,
+      "1DLP laser",
+      null,
+      {
+        fx: [1.46, 2.93],
+        sv: [-64, 64],
+        sh: 34,
+        src: "https://www.projectorcentral.com/panasonic-pt-rz570w.htm",
+        unc: 1,
+        ks: {
+          m: "2D",
+          t: 'ProjectorCentral (PT-RZ570WU): "Digital Keystone: Horizontal & Vertical"; lens shift "Horizontal +/-34% & Vertical +/-64%". Panasonic no longer publishes the spec page, so angle limits are not on file',
+          src: "https://www.projectorcentral.com/panasonic-pt-rz570w.htm"
+        },
+        dis: "discontinued Aug 2021"
+      }
     ]
   ];
   var MODELS = RAW.map((r) => ({
